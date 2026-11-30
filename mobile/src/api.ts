@@ -122,6 +122,7 @@ export const api = {
   },
 
   playerStats:()=>jsonRequest<any>('/api/v1/stats/players'),
+  badgeStats:()=>jsonRequest<any>('/api/v1/stats/badges'),
   records:()=>jsonRequest<any>('/api/v1/stats/records'),
   teamStats:()=>jsonRequest<any>('/api/v1/stats/teams'),
   scorerStats:()=>jsonRequest<any>('/api/v1/stats/scorers'),
