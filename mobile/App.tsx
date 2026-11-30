@@ -217,8 +217,12 @@ export default function App() {
   const [connectionError, setConnectionError] = useState('');
   const mounted = useRef(true);
   const controllerRef = useRef(false);
+  const refreshInFlight = useRef<Promise<void>|null>(null);
 
   const refresh = useCallback(async () => {
+    // A manual refresh after a mutation must see fresh data, not an earlier poll.
+    while (refreshInFlight.current) await refreshInFlight.current;
+    const request=(async()=>{
     setRefreshing(true);
     try {
       // LIVE is the only request needed for an already active FIFA Night.  Keeping
@@ -232,6 +236,9 @@ export default function App() {
     } finally {
       if (mounted.current) { setRefreshing(false); setInitializing(false); }
     }
+    })();
+    refreshInFlight.current=request;
+    try { await request; } finally { if(refreshInFlight.current===request) refreshInFlight.current=null; }
   }, []);
 
   const loadOptions = useCallback(async () => {
@@ -269,7 +276,7 @@ export default function App() {
     // to reduce needless backend/Neon traffic when several phones are connected.
     const timer = setInterval(() => {
       pollTick += 1;
-      if (controllerRef.current || pollTick % 2 === 0) void refresh();
+      if (!refreshInFlight.current && (controllerRef.current || pollTick % 2 === 0)) void refresh();
     }, 5000);
     return () => { mounted.current = false; clearInterval(timer); };
   }, [refresh, loadOptions]);
