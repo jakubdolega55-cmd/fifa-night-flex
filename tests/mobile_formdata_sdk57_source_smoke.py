@@ -9,5 +9,5 @@ assert "File as ExpoFile" in api
 assert "fetch as expoFetch" in api
 assert "new ExpoFile(image.uri)" in api
 assert "form.append('images',{uri:image.uri" not in api
-assert app['expo']['android']['versionCode'] == 14
+assert app['expo']['android']['versionCode'] == 16
 print('mobile_formdata_sdk57_source_smoke: PASS')

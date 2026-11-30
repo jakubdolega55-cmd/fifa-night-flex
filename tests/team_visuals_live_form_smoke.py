@@ -47,7 +47,7 @@ for script in ('start','android','build:apk','web','build:web'):
     assert 'verify:teams' in package['scripts'][script], (script,package['scripts'][script])
 assert 'render_live_form' in app and 'team_visual_html(cur.get("home_team"),64)' in app
 assert "<div class='crest'>{team_visual_html(display_result,72)}</div>" in ui
-assert appjson['expo']['android']['versionCode']==14
+assert appjson['expo']['android']['versionCode']==16
 print('team_visuals_live_form_smoke: PASS')
 
 assert 'Array(Math.max(0,5-xs.length)).fill(null)' in mobile

@@ -7,6 +7,7 @@ WORK=tempfile.mkdtemp(prefix='fifa_gala_backend_')
 os.chdir(WORK)
 sys.path.insert(0,str(ROOT))
 os.environ.pop('DATABASE_URL',None)
+os.environ['FIFA_GALA_TEST_MODE']='1'
 
 try:
     import streamlit  # noqa

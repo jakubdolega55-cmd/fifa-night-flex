@@ -11,5 +11,5 @@ assert '/api/v1/settings/fc27-real-ban' in api
 assert 'setFc27RealBan' in client
 assert 'Zbanuj Real Madryt w EA FC 27' in app
 assert 'fc27RealBanned' in app
-assert '"versionCode": 14' in appjson
+assert '"versionCode": 16' in appjson
 print('fc27_real_ban_mobile_settings_smoke: PASS')
