@@ -29,6 +29,7 @@ from logic import (
     schedule_for_format, shuffled_assignments, weighted_team_assignments, weighted_team_assignments_with_unused, weighted_draft_order, reveal_order_with_previous_finalists, winner_from_result, optimize_opening_order, apply_cross_tournament_bye_priority, apply_de_playin_priority, weighted_bye_choice,
 )
 from scorer_seeds import SCORER_SEEDS
+from summary_validation import clean_summary
 
 DB_API_VERSION = 1804
 
@@ -747,6 +748,9 @@ class Database:
             "overview":dict(snapshot.get("overview") or {}),
         }
         with self.connect() as conn:
+            claim=conn.execute(self._sql("UPDATE app_settings SET value=? WHERE key=? AND value=?"),(str(no+1),AWARDS_SEASON_NO_KEY,str(no)))
+            if int(claim.rowcount or 0)!=1:
+                raise ValueError("Sezon został już zmieniony na innym urządzeniu. Odśwież Awards.")
             raw=self._setting_get_conn(conn,AWARDS_SEASON_HISTORY_KEY)
             try: history=json.loads(raw) if raw else []
             except Exception: history=[]
@@ -3522,27 +3526,24 @@ class Database:
             r["synthetic_de"]=bool(int(r.get("synthetic_de") or 0))
         return rows
 
-    def upsert_match_summary_stats(self, tid: str, match_no: int, game_version: str, parser_version: str, stats: dict, confidence: dict | None = None) -> None:
-        """Store one parsed EA FC Summary snapshot without retaining the source image.
-
-        scan-preview may call this before the result is confirmed. Annual Awards only
-        consume rows whose real match result exists and is not a forfeit. Re-scanning
-        the same match replaces the snapshot atomically.
-        """
+    def _upsert_match_summary_stats_conn(self, conn, tid: str, match_no: int, game_version: str, parser_version: str, stats: dict, confidence: dict | None = None) -> None:
         stamp=now_iso()
+        conn.execute(self._sql("""
+            INSERT INTO match_summary_stats (
+                tournament_id,match_no,game_version,parser_version,stats_json,confidence_json,created_at,updated_at
+            ) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(tournament_id,match_no) DO UPDATE SET
+                game_version=excluded.game_version, parser_version=excluded.parser_version,
+                stats_json=excluded.stats_json, confidence_json=excluded.confidence_json,
+                updated_at=excluded.updated_at
+        """),(str(tid),int(match_no),normalize_game_version(game_version),str(parser_version or "summary-v3"),
+            json.dumps(stats or {},ensure_ascii=False,allow_nan=False),json.dumps(confidence or {},ensure_ascii=False,allow_nan=False),stamp,stamp))
+
+    def upsert_match_summary_stats(self, tid: str, match_no: int, game_version: str, parser_version: str, stats: dict, confidence: dict | None = None) -> None:
+        """Explicit maintenance/import path; normal gameplay saves Summary atomically with result."""
+        stats,_=clean_summary(stats)
         with self.connect() as conn:
-            conn.execute(self._sql("""
-                INSERT INTO match_summary_stats (
-                    tournament_id,match_no,game_version,parser_version,stats_json,confidence_json,created_at,updated_at
-                ) VALUES (?,?,?,?,?,?,?,?)
-                ON CONFLICT(tournament_id,match_no) DO UPDATE SET
-                    game_version=excluded.game_version, parser_version=excluded.parser_version,
-                    stats_json=excluded.stats_json, confidence_json=excluded.confidence_json,
-                    updated_at=excluded.updated_at
-            """),(
-                str(tid),int(match_no),normalize_game_version(game_version),str(parser_version or "summary-v1"),
-                json.dumps(stats or {},ensure_ascii=False),json.dumps(confidence or {},ensure_ascii=False),stamp,stamp
-            ))
+            self._upsert_match_summary_stats_conn(conn,tid,match_no,game_version,parser_version,stats,confidence)
 
     def match_summary_stats(self, tid: str, match_no: int) -> dict | None:
         with self.connect() as conn:
@@ -4833,8 +4834,10 @@ class Database:
             raise ValueError(check.get("reason") or "Tego meczu nie można bezpiecznie pominąć.")
         with self.connect() as conn:
             meta=self._fetchone(conn,"SELECT format_key FROM flex_tournament_meta WHERE tournament_id=?",(tid,));fmt=meta["format_key"]
-            conn.execute(self._sql("""UPDATE matches SET match_status='skipped',played_at=?,home_score=NULL,away_score=NULL,
-                home_penalties=NULL,away_penalties=NULL,winner_player_id=NULL WHERE tournament_id=? AND match_no=?"""),(now_iso(),tid,int(match_no)))
+            claim=conn.execute(self._sql("""UPDATE matches SET match_status='skipped',played_at=?,home_score=NULL,away_score=NULL,
+                home_penalties=NULL,away_penalties=NULL,winner_player_id=NULL WHERE tournament_id=? AND match_no=? AND home_score IS NULL AND COALESCE(match_status,'pending')='pending'"""),(now_iso(),tid,int(match_no)))
+            if int(claim.rowcount or 0)!=1: raise MatchAlreadyDecidedError("Ten mecz został już rozstrzygnięty na innym urządzeniu.")
+            conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=? AND match_no=?"),(tid,int(match_no)))
             self._resolve_all_conn(conn,tid,fmt)
 
     def forfeit_match(self, tid: str, match_no: int, forfeiting_player_id: str) -> dict:
@@ -4856,6 +4859,9 @@ class Database:
             winner=away if loser==home else home
             hs,ass=(0,3) if loser==home else (3,0)
             meta=self._fetchone(conn,"SELECT format_key FROM flex_tournament_meta WHERE tournament_id=?",(tid,)); fmt=str((meta or {}).get("format_key") or "")
+            claim=conn.execute(self._sql("UPDATE matches SET match_status='saving' WHERE tournament_id=? AND match_no=? AND home_score IS NULL AND COALESCE(match_status,'pending')='pending'"),(tid,int(match_no)))
+            if int(claim.rowcount or 0)!=1:
+                raise MatchAlreadyDecidedError("Ten mecz został już rozstrzygnięty na innym urządzeniu.")
             # A forfeited match was not physically played: no scorers, timeline events or served absences.
             conn.execute(self._sql("DELETE FROM match_scorers WHERE tournament_id=? AND match_no=?"),(tid,int(match_no)))
             conn.execute(self._sql("DELETE FROM match_events WHERE tournament_id=? AND match_no=?"),(tid,int(match_no))); conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=? AND match_no=?"),(tid,int(match_no)))
@@ -4872,7 +4878,7 @@ class Database:
             self._maybe_finish_conn(conn,tid,fmt)
             return {"match_no":int(match_no),"winner_player_id":winner,"forfeiting_player_id":loser,"home_score":hs,"away_score":ass}
 
-    def save_result(self, tid: str, match_no: int, hs: int, ass: int, hp: int | None = None, ap: int | None = None, scorers: dict | None = None, events: list[dict] | None = None) -> None:
+    def save_result(self, tid: str, match_no: int, hs: int, ass: int, hp: int | None = None, ap: int | None = None, scorers: dict | None = None, events: list[dict] | None = None, summary_preview: dict | None = None) -> None:
         with self.connect() as conn:
             m=self._fetchone(conn,"SELECT * FROM matches WHERE tournament_id=? AND match_no=?",(tid,match_no))
             if not m or not m.get("home_player_id") or not m.get("away_player_id"):
@@ -4944,6 +4950,23 @@ class Database:
                 scorers=self._aggregate_scorers_from_events(events,str(m["home_player_id"]),str(m["away_player_id"]),
                                                             str(teams.get("home_team") or ""),str(teams.get("away_team") or ""))
             self._save_scorers_conn(conn,tid,match_no,hs,ass,scorers)
+            # Discard any legacy draft; never reuse a previous attempt's Summary.
+            conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=? AND match_no=?"),(tid,match_no))
+            if isinstance(summary_preview,dict):
+                ps=summary_preview.get('participants') or []
+                if not isinstance(ps,list): ps=[]
+                slots={str(p.get('slot')):p for p in ps if isinstance(p,dict)}
+                valid_context=(str(summary_preview.get('tournament_id'))==str(tid) and str(summary_preview.get('match_no'))==str(match_no)
+                    and all(str(slots.get(side,{}).get('player_id'))==str(m.get(side+'_player_id')) and str(slots.get(side,{}).get('team') or '')==str(teams.get(side+'_team') or '') for side in ('home','away')))
+                if valid_context:
+                    stats,issues=clean_summary(summary_preview.get('stats'))
+                    confidence=summary_preview.get('confidence') or {}
+                    if isinstance(confidence,dict) and confidence.get('mapping')!='low' and stats.get('usable_for_awards'):
+                        old_issues=confidence.get('validation_issues') or []
+                        if not isinstance(old_issues,list): old_issues=[]
+                        confidence={**confidence,'validation_issues':list(dict.fromkeys([*(str(x) for x in old_issues),*issues]))}
+                        version=self._fetchone(conn,'SELECT game_version FROM tournaments WHERE id=?',(tid,)) or {}
+                        self._upsert_match_summary_stats_conn(conn,tid,match_no,version.get('game_version'),str(summary_preview.get('parser_version') or 'summary-v3'),stats,confidence)
             conn.execute(self._sql("UPDATE matches SET home_score=?,away_score=?,home_penalties=?,away_penalties=?,winner_player_id=?,played_at=?,match_status='played' WHERE tournament_id=? AND match_no=? AND match_status='saving'"),(hs,ass,hp,ap,winner,now_iso(),tid,match_no))
             if m.get("stage")=="GROUP" and m.get("group_name") and self._group_is_complete_conn(conn,tid,str(m.get("group_name"))):
                 self._ensure_group_lot_order_conn(conn,tid,str(m.get("group_name")))
@@ -5004,6 +5027,7 @@ class Database:
             conn.execute(self._sql("DELETE FROM tournament_absences WHERE tournament_id=? AND source_match_no=?"),(tid,no))
             conn.execute(self._sql("UPDATE tournament_absences SET served_match_no=NULL,served_at=NULL WHERE tournament_id=? AND served_match_no=?"),(tid,no))
             conn.execute(self._sql("DELETE FROM match_events WHERE tournament_id=? AND match_no=?"),(tid,no))
+            conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=? AND match_no=?"),(tid,no))
             conn.execute(self._sql("UPDATE matches SET home_score=NULL,away_score=NULL,home_penalties=NULL,away_penalties=NULL,winner_player_id=NULL,played_at=NULL,match_status='pending' WHERE tournament_id=? AND match_no=?"),(tid,no))
             # Rebuild participants only for genuinely pending games. Skipped league matches stay terminal.
             conn.execute(self._sql("UPDATE matches SET home_player_id=NULL,away_player_id=NULL WHERE tournament_id=? AND home_score IS NULL AND COALESCE(match_status,'pending')='pending'"),(tid,))
@@ -5136,6 +5160,7 @@ class Database:
 
     def reset_current(self, tid: str) -> None:
         with self.connect() as conn:
+            conn.execute(self._sql("DELETE FROM flex_live_events WHERE tournament_id=?"),(tid,))
             conn.execute(self._sql("DELETE FROM flex_match_sources WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_scorers WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournament_absences WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_events WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM matches WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournament_players WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM flex_tournament_meta WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournaments WHERE id=?"),(tid,)); self._setting_set_conn(conn,CURRENT_KEY,"")
 
     def start_new(self) -> None:
@@ -5145,6 +5170,7 @@ class Database:
         with self.connect() as conn:
             ids=[r["tournament_id"] for r in self._fetchall(conn,"SELECT tournament_id FROM flex_tournament_meta")]
             for tid in ids:
+                conn.execute(self._sql("DELETE FROM flex_live_events WHERE tournament_id=?"),(tid,))
                 conn.execute(self._sql("DELETE FROM flex_match_sources WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_scorers WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournament_absences WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_events WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM matches WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournament_players WHERE tournament_id=?"),(tid,)); conn.execute(self._sql("DELETE FROM tournaments WHERE id=?"),(tid,))
             conn.execute("DELETE FROM flex_tournament_meta")
             self._setting_set_conn(conn,CURRENT_KEY,"")
@@ -5326,6 +5352,23 @@ class Database:
             item=dict(r);item["official_no"]=numbers.get(str(r.get("id")));out.append(item)
         return out
 
+    def archived_tournament(self, tid: str) -> dict | None:
+        """Exact archive lookup, including entries older than the list's display limit."""
+        with self.connect() as conn:
+            row=self._fetchone(conn,"""SELECT t.id,t.status,t.created_at,t.completed_at,t.is_test,t.game_version,t.champion_player_id,p.name champion_name,
+                    fm.player_count,fm.format_key
+                FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
+                LEFT JOIN players p ON p.id=t.champion_player_id
+                WHERE t.id=? AND t.status IN ('completed','abandoned')""",(tid,))
+            if not row:return None
+            row=dict(row);row['official_no']=None
+            if not int(row.get('is_test') or 0) and row.get('format_key')!='duel1v1':
+                official=self._fetchall(conn,"""SELECT t.id FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
+                    WHERE t.status IN ('completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
+                    ORDER BY COALESCE(t.completed_at,t.created_at),t.created_at,t.id""")
+                row['official_no']=next((i+1 for i,r in enumerate(official) if str(r['id'])==str(tid)),None)
+            return row
+
     def last_completed_tournament(self) -> dict | None:
         with self.connect() as conn:
             t=self._fetchone(conn,"""SELECT t.id,t.status,t.created_at,t.completed_at,t.game_version,t.champion_player_id,p.name champion_name
@@ -5343,6 +5386,8 @@ class Database:
             return t
 
     def _delete_tournament_conn(self, conn, tid: str) -> None:
+        conn.execute(self._sql("DELETE FROM match_summary_stats WHERE tournament_id=?"),(tid,))
+        conn.execute(self._sql("DELETE FROM flex_live_events WHERE tournament_id=?"),(tid,))
         conn.execute(self._sql("DELETE FROM flex_match_sources WHERE tournament_id=?"),(tid,))
         conn.execute(self._sql("DELETE FROM match_scorers WHERE tournament_id=?"),(tid,))
         conn.execute(self._sql("DELETE FROM tournament_absences WHERE tournament_id=?"),(tid,))
@@ -5386,6 +5431,7 @@ class Database:
 
     def clear_all_history(self) -> None:
         with self.connect() as conn:
+            conn.execute("DELETE FROM flex_live_events")
             conn.execute("DELETE FROM flex_match_sources")
             conn.execute("DELETE FROM match_scorers")
             conn.execute("DELETE FROM tournament_absences")
@@ -5476,10 +5522,27 @@ class Database:
                 ORDER BY COALESCE(m.played_at,t.completed_at,t.created_at),m.tournament_id,m.match_no,me.event_order,me.id
             """,(pid,pid))
             official_rows=self._fetchall(conn,"""
-                SELECT t.id FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
+                SELECT t.id,t.status,t.champion_player_id,t.created_at,t.completed_at,t.game_version,fm.format_key,fm.player_count
+                FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
                 WHERE t.status IN ('completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
                 ORDER BY COALESCE(t.completed_at,t.created_at),t.created_at,t.id
             """)
+            participations=self._fetchall(conn,"""SELECT tp.tournament_id,tp.team FROM tournament_players tp
+                JOIN tournaments t ON t.id=tp.tournament_id
+                JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
+                WHERE tp.player_id=? AND t.status IN ('completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'""",(pid,))
+            team_by_tid={str(r['tournament_id']):r.get('team') for r in participations}
+            placements={}
+            for r in official_rows:
+                tid0=str(r['id'])
+                if tid0 not in team_by_tid or r['status']!='completed' or not r.get('champion_player_id'):continue
+                order=self._placement_order_conn(conn,tid0)
+                if str(pid) in order:
+                    place=order.index(str(pid))+1
+                    if r.get('format_key')=='knockout8' and place in (3,4):
+                        thirds,tied=self._knockout8_third_conn(conn,tid0)
+                        if tied and str(pid) in thirds:place=3
+                    placements[tid0]=place
         official_numbers={str(row.get("id") or ""):i+1 for i,row in enumerate(official_rows)}
         summary_by_match={}
         for row in summary_rows:
@@ -5600,7 +5663,32 @@ class Database:
             advanced_stats["possession_pct"]=round(adv["possession"]/adv["possession_n"],1)
         if adv["fouls_n"]:
             advanced_stats["fouls_per_match"]=round(adv["fouls"]/adv["fouls_n"],1)
-        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats}
+        # Reuse the full official match list, not the 15-row recent history slice.
+        # Archived FIFA Night only; 1v1 and tests never enter the tournament chart.
+        import math
+        tournament_stats=defaultdict(lambda:{"w":0,"d":0,"l":0,"gf":0,"ga":0,"xg":[]})
+        for m,hist in zip(own,history):
+            tid0=hist["tournament_id"]
+            if tid0 not in team_by_tid:continue
+            row=tournament_stats[tid0]
+            row[{"W":"w","D":"d","L":"l"}[hist["result"]]]+=1
+            hs,ass=self._stats_score_pair(m)
+            gf,ga=(hs,ass) if m.get("home_player_id")==pid else (ass,hs)
+            row["gf"]+=gf;row["ga"]+=ga
+            xg=(hist.get("summary") or {}).get("xg_for")
+            if xg is not None and math.isfinite(xg) and xg>=0:row["xg"].append(xg)
+        career=[]
+        for r in official_rows:
+            tid0=str(r["id"])
+            if tid0 not in team_by_tid:continue
+            row=tournament_stats[tid0];n=row["w"]+row["d"]+row["l"]
+            career.append({"tournament_id":tid0,"official_no":official_numbers[tid0],"status":r["status"],
+                "date":r.get("completed_at") or r.get("created_at"),"format_key":r.get("format_key"),"game_version":r.get("game_version"),
+                "player_count":int(r.get("player_count") or 0),"team":team_by_tid[tid0] or "—","place":placements.get(tid0),
+                "matches":n,**{k:row[k] for k in ("w","d","l","gf","ga")},
+                "win_pct":round(100*row["w"]/n,1) if n else None,"goals_per_match":round(row["gf"]/n,2) if n else None,
+                "xg_per_match":round(sum(row["xg"])/len(row["xg"]),2) if row["xg"] else None})
+        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1]}
 
 
     def player_award_wins(self, player_id: str) -> list[dict]:
@@ -6283,6 +6371,7 @@ class Database:
         participant_ids=set()
         for m in matches:
             participant_ids|={str(m.get("home_player_id") or ""),str(m.get("away_player_id") or "")}
+        played_ids=set(participant_ids)
         participant_ids|={str(r.get("player_id") or "") for r in tps}
         participant_ids.discard("")
         out=[]
@@ -6353,8 +6442,30 @@ class Database:
                     else:pg="—"
                     locked.append({**c,"progress":pg})
             earned.sort(key=lambda x:(x.get("earned_at") or "",list(cat_by).index(x["key"])))
-            out.append({"player_id":pid,"name":names.get(pid,"?"),"unlocked":earned,"locked":locked,"count":len(earned),"total":len(catalog)})
+            out.append({"player_id":pid,"name":names.get(pid,"?"),"unlocked":earned,"locked":locked,"count":len(earned),"total":len(catalog),"has_profile":pid in played_ids})
         return {"catalog":catalog,"players":out}
+
+    @staticmethod
+    def badge_collection_stats(center: dict) -> dict:
+        """All-time rarity and shared ranks for the official badge population.
+
+        Use the same replay as the existing badge center, including zero-badge players;
+        no separate persistent counters and no new achievement rules.
+        """
+        catalog=center.get("catalog") or []
+        players=center.get("players") or []
+        total=len(catalog);population=len(players)
+        owners=defaultdict(int)
+        for p in players:
+            for key in {str(x["key"]) for x in (p.get("unlocked") or [])}:owners[key]+=1
+        rarity={c["key"]:{"owners":owners[c["key"]],"players":population,
+                "pct":round(100*owners[c["key"]]/population,1) if population else None} for c in catalog}
+        rows=[];previous=None;rank=0
+        for i,p in enumerate(sorted(players,key=lambda p:(-int(p.get("count") or 0),str(p.get("name") or "").casefold(),str(p.get("player_id") or ""))),1):
+            count=int(p.get("count") or 0)
+            if count!=previous:rank=i;previous=count
+            rows.append({"player_id":p["player_id"],"name":p["name"],"count":count,"total":total,"rank":rank,"has_profile":p.get("has_profile",True)})
+        return {"ranking":rows,"rarity":rarity,"player_count":population,"badge_total":total}
 
     def achievements_unlocked_in_tournament(self, tid: str) -> list[dict]:
         data=self.achievement_center();out=[]

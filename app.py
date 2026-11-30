@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+from backup_data import snapshot as backup_snapshot
 import os
 import re
 import time
@@ -504,6 +505,7 @@ def render_access_settings():
         st.success("🎮 To urządzenie ma włączone sterowanie FIFA Night.")
         st.caption("Możesz tworzyć oficjalne FIFA Night, losować, wpisywać wyniki oraz korzystać z pozostałych funkcji edycyjnych. Mecz 1 vs 1 jest zawsze oficjalny i można go prowadzić także bez sterowania. Operacje szczególnie wrażliwe, takie jak kasowanie historii, nadal wymagają osobnego potwierdzenia hasłem.")
         if st.button("📺 WYŁĄCZ STEROWANIE NA TYM URZĄDZENIU",use_container_width=True,key="controller_disable"):
+            st.session_state.pop("_backup_data_r36",None)
             st.session_state._controller_access=False
             st.session_state.awards_admin_ok=False
             st.session_state.start_view="stats"
@@ -539,7 +541,33 @@ def render_access_settings():
     render_player_rename_settings()
     st.divider()
     render_vision_ocr_test()
+    render_backup_settings()
 
+
+def render_backup_settings():
+    if not controller_access() or not admin_password():
+        st.session_state.pop("_backup_data_r36",None)
+        return
+    st.divider()
+    with st.expander("💾 Kopia zapasowa danych"):
+        st.caption("Prywatny eksport danych aplikacji, w tym historii, wyników, finansów i Awards. Przechowuj poza GitHubem. Odtwarzanie odbywa się poza aplikacją.")
+        with st.form("backup_r36_form",clear_on_submit=True):
+            pwd=st.text_input("Hasło administratora",type="password",key="backup_r36_password")
+            prepare=st.form_submit_button("PRZYGOTUJ KOPIĘ",use_container_width=True)
+        if prepare:
+            st.session_state.pop("_backup_data_r36",None)
+            if not admin_ok(pwd):
+                st.error("Nieprawidłowe hasło.")
+            else:
+                try:
+                    st.session_state["_backup_data_r36"]=backup_snapshot(db)
+                except Exception:
+                    st.error("Nie udało się przygotować kopii. Spróbuj ponownie.")
+        data=st.session_state.get("_backup_data_r36")
+        if data:
+            st.download_button("⬇ POBIERZ KOPIĘ JSON",data=data,file_name=f"fifa-night-backup-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.json",mime="application/json",key="backup_r36_download")
+            if st.button("WYCZYŚĆ PRZYGOTOWANĄ KOPIĘ",key="backup_r36_clear"):
+                st.session_state.pop("_backup_data_r36",None);rr()
 
 
 def render_player_rename_settings():
@@ -1712,7 +1740,7 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
                 st.error("Nie zapisano. Remis w fazie pucharowej wymaga wyniku serii karnych.")
                 return
         try:
-            db.save_result(tid,no,int(hs),int(ass),int(hp) if use_pens and hp is not None else None,int(ap) if use_pens and ap is not None else None,events=final_events)
+            db.save_result(tid,no,int(hs),int(ass),int(hp) if use_pens and hp is not None else None,int(ap) if use_pens and ap is not None else None,events=final_events,summary_preview=data.get("summary_preview"))
             version=normalize_game_version((data.get("context") or {}).get("game_version"))
             for row in edit.get("events") or []:
                 actor=participants.get(str(row.get("actor_player_id") or "")) or {}
@@ -1864,7 +1892,7 @@ def render_match_vision_scan(tid:str,m:dict,fmt:str):
                     try:
                         r=requests.post(
                             f"{api_url}/api/v1/tournaments/{tid}/matches/{no}/scan-preview",
-                            files=multipart,headers={"X-Admin-Password":admin_password()},timeout=90,
+                            files=multipart,headers={"X-Admin-Password":admin_password()},timeout=180,
                         )
                         data=r.json()
                     except requests.RequestException as e:
@@ -2553,13 +2581,13 @@ def _render_match_scorer_details(tid:str,m:dict,no:int):
             st.caption(f"Karne: {int(m.get('home_pen') or 0)}:{int(m.get('away_pen') or 0)}")
 
 
-def render_schedule(t):
+def render_schedule(t,widget_prefix=""):
     b=db.bundle(t["id"]);fmt=b["meta"]["format_key"];extra=b["meta"].get("extra") or {};st.subheader("📅 Terminarz")
     abandoned=str(t.get("status") or "")=="abandoned"
     cur=None if abandoned else db.current_match_from(b["matches"],extra)
     cur_no=int(cur["match_no"]) if cur else None
     if fmt in BRACKET_FORMATS:
-        view=st.segmented_control("Widok terminarza",["📋 Lista","🌳 Drzewko"],default="📋 Lista",key=f"de_schedule_view_{t['id']}",label_visibility="collapsed") or "📋 Lista"
+        view=st.segmented_control("Widok terminarza",["📋 Lista","🌳 Drzewko"],default="📋 Lista",key=f"{widget_prefix}de_schedule_view_{t['id']}",label_visibility="collapsed") or "📋 Lista"
         if view=="🌳 Drzewko":
             render_de_bracket(t,b,fmt,cur_no);return
     matches=db.live_schedule_from(b["matches"],extra)
@@ -2603,6 +2631,57 @@ def render_schedule(t):
 
 
 
+def render_player_development(profile:dict,pid:str):
+    """Compact plot, all-time archived FIFA Night participation, no artificial zeros."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator, PercentFormatter
+    history=profile.get("tournament_history") or []
+    if not history:return
+    st.markdown("#### 📈 Rozwój gracza")
+    labels={"Wygrane %":("win_pct",1,"%"),"Gole / mecz":("goals_per_match",2,""),"xG / mecz":("xg_per_match",2,""),"Miejsce":("place",0,".")}
+    c1,c2=st.columns([2,1])
+    metric=c1.segmented_control("Statystyka",list(labels),default="Wygrane %",key=f"r35_metric_{pid}") or "Wygrane %"
+    scope=c2.segmented_control("Zakres",["5","10","Wszystkie"],default="5",key=f"r35_scope_{pid}") or "5"
+    rows=list(reversed(history if scope=="Wszystkie" else history[:int(scope)]))
+    field,digits,suffix=labels[metric]
+    ids=[r["tournament_id"] for r in rows];by_id={r["tournament_id"]:r for r in rows}
+    chosen=st.selectbox("Wyróżnij turniej",ids,index=len(ids)-1,format_func=lambda tid:f"FIFA Night #{by_id[tid]['official_no']} • {by_id[tid]['team']}",key=f"r35_chart_point_{pid}_{scope}")
+    values=[r.get(field) for r in rows];valid=[v for v in values if v is not None]
+    def f(v):return "—" if v is None else f"{v:.{digits}f}".replace(".",",")+suffix
+    i=ids.index(chosen) if chosen in ids else len(ids)-1
+    c1,c2=st.columns(2);c1.metric(f"FIFA Night #{rows[i]['official_no']}",f(values[i]));c2.metric("Najlepszy w zakresie",f((min(valid) if field=="place" else max(valid)) if valid else None))
+    if not valid:st.info("Brak zapisanych danych dla tej statystyki w wybranym zakresie.")
+    else:
+        fig,ax=plt.subplots(figsize=(8,2.7),layout="constrained",facecolor="#0b1726")
+        ax.set_facecolor("#0b1726")
+        x=list(range(len(rows)));y=[float("nan") if v is None else v for v in values]
+        if field=="place":ax.set_ylim(max(2,max(r.get("player_count") or 1 for r in rows),max(valid))+.25,.75);ax.yaxis.set_major_locator(MaxNLocator(integer=True,nbins=5))
+        else:
+            ax.set_ylim(0,100 if field=="win_pct" else max(1,max(valid)*1.15))
+            if field=="win_pct":ax.yaxis.set_major_formatter(PercentFormatter(100,decimals=0))
+        ax.axvspan(i-.18,i+.18,color="#34d399",alpha=.12)
+        if field!="place":ax.fill_between(x,y,0,color="#34d399",alpha=.12)
+        ax.plot(x,y,color="#34d399",lw=2.4,marker="o",markersize=4,markerfacecolor="#0b1726",markeredgewidth=1.5)
+        if values[i] is not None:ax.scatter([i],[values[i]],s=65,color="#34d399",zorder=5,edgecolors="#c6fce4",linewidths=1)
+        step=max(1,(len(x)+11)//12);ticks=sorted(set(x[::step]+[i,len(x)-1]));ax.set_xticks(ticks,[f"#{rows[j]['official_no']}" for j in ticks]);ax.set_xlim(-.35,max(.35,len(x)-.65))
+        ax.grid(axis="y",color="#273a4e",alpha=.8,linestyle="--",linewidth=.65);ax.set_axisbelow(True)
+        for sp in ax.spines.values():sp.set_visible(False)
+        ax.tick_params(colors="#9bb0c7",length=0,labelsize=9,pad=6)
+        st.pyplot(fig,use_container_width=True);plt.close(fig)
+    notes={"place":"1. miejsce na górze. Niedokończone turnieje nie mają miejsca.","xg_per_match":"Tylko wiarygodne Summary; brak danych = przerwa na wykresie.","win_pct":"Wygrane obejmują rozstrzygnięcia po karnych.","goals_per_match":"Gole z gry, bez technicznego +1 w finale DE."}
+    st.caption(notes[field])
+    st.markdown("#### 🏆 Historia turniejowa")
+    with st.popover(f"Zobacz turnieje ({len(history)})",use_container_width=True):
+        pick=st.selectbox("Wybierz turniej",[r["tournament_id"] for r in history],format_func=lambda tid:next(f"FIFA Night #{r['official_no']} • {r['team']} • "+("Niedokończony" if r["status"]=="abandoned" else f"{r['place']}. miejsce" if r.get("place") is not None else "Brak miejsca") for r in history if r["tournament_id"]==tid),key=f"r35_career_pick_{pid}")
+        st.dataframe(pd.DataFrame([{"FIFA Night":f"#{r['official_no']}","Data":fmt_history_datetime(r.get("date")).split(" ")[0],"Drużyna":r["team"],"Miejsce":"Niedokończony" if r["status"]=="abandoned" else (str(r["place"]) if r.get("place") is not None else "—"),"W/R/P":f"{r['w']}/{r['d']}/{r['l']}","Bramki":f"{r['gf']}:{r['ga']}"} for r in history]),hide_index=True,use_container_width=True)
+        if st.button("Otwórz szczegóły turnieju",key=f"r35_career_open_{pid}",use_container_width=True):st.session_state[f"r35_career_detail_{pid}"]=pick
+    detail=st.session_state.get(f"r35_career_detail_{pid}")
+    if detail in {r["tournament_id"] for r in history}:
+        if st.button("Zamknij szczegóły",key=f"r35_career_close_{pid}"):
+            st.session_state.pop(f"r35_career_detail_{pid}",None);st.rerun()
+        render_tournament_archive(readonly=True,selected_tid=detail,widget_prefix=f"profile_{pid}_")
+
+
 def render_stats(t=None,readonly:bool=False):
     st.subheader("📊 Statystyki wszech czasów")
     st.caption("Oficjalne mecze, turnieje i 1 vs 1. Rozegrane mecze z niedokończonego oficjalnego turnieju nadal liczą się do statystyk meczowych i Awards, ale taki turniej nie daje mistrza, podium ani tytułu.")
@@ -2611,8 +2690,9 @@ def render_stats(t=None,readonly:bool=False):
         st.info("Brak rozegranych oficjalnych meczów. Historia testów nadal jest dostępna poniżej.")
         render_tournament_archive(readonly=readonly)
         return
-    tab1,tab_records,tab_players,tab_misc,tab_finance,tab_history=st.tabs(["🏆 Ranking","🏛️ Rekordy","👤 Gracze","⚽ Drużyny i strzelcy","💸 Rozliczenia","🗂️ Historia"])
+    tab1,tab_records,tab_players,tab_badges,tab_misc,tab_finance,tab_history=st.tabs(["🏆 Ranking","🏛️ Rekordy","👤 Gracze","🎖️ Odznaki","⚽ Drużyny i strzelcy","💸 Rozliczenia","🗂️ Historia"])
     ach=db.achievement_center();players_ach=ach.get("players") or []
+    collection=db.badge_collection_stats(ach);rarity=collection["rarity"]
     ms=db.global_milestones();timeline=ms.get("timeline") or []
     tab_teams=tab_misc;tab_scorers=tab_misc
     with tab1:
@@ -2624,6 +2704,15 @@ def render_stats(t=None,readonly:bool=False):
         if forms:
             best=forms[0];st.success(f"Najlepsza aktualna forma: **{best['name']} — {' '.join(best['form'])}**")
             st.dataframe(pd.DataFrame([{"Gracz":x["name"],"Forma":" ".join(x["form"]),"W":x["w"],"R":x["d"],"P":x["l"]} for x in forms]),hide_index=True,use_container_width=True)
+    with tab_badges:
+        st.markdown("### 🎖️ Ranking odznak")
+        st.caption(f"Wszystkie oficjalne rozgrywki • {collection['player_count']} graczy • {collection['badge_total']} odznak")
+        if collection["ranking"]:
+            for b in collection["ranking"]:
+                st.write(f"**{b['rank']}. {esc(b['name'])} — {b['count']}/{b['total']}**")
+                st.progress(b["count"]/b["total"] if b["total"] else 0.0)
+        else:st.info("Brak oficjalnej historii.")
+        st.caption("Remisy w liczbie odznak oznaczają wspólne miejsce.")
     with tab_records:
         r=db.all_time_records()
         if not r:st.info("Za mało danych do rekordów.")
@@ -2730,6 +2819,7 @@ def render_stats(t=None,readonly:bool=False):
                 a6.metric("Strzały rywala / mecz",f"{advanced['shots_against_per_match']:.1f}" if advanced.get("shots_against_per_match") is not None else "—")
                 a7.metric("Faule / mecz",f"{advanced['fouls_per_match']:.1f}" if advanced.get("fouls_per_match") is not None else "—")
 
+            render_player_development(profile,str(opts[selected]))
             event_stats=db.player_detailed_event_stats(opts[selected])
             st.markdown("#### 🧾 Dyscyplina, karne i minuty")
             if int(event_stats.get("coverage_matches") or 0)>0:
@@ -2781,7 +2871,8 @@ def render_stats(t=None,readonly:bool=False):
                             status="✅ Zdobyta";progress_value="—"
                         else:
                             status="🔒 Do zdobycia";progress_value=(locked_by.get(key) or {}).get("progress") or "—"
-                        rows.append({"Odznaka":f"{c.get('icon','🏅')} {c.get('name','')}","Jak zdobyć":c.get("desc") or "—","Status":status,"Postęp":progress_value})
+                        r=rarity.get(key) or {};rarity_label=f"{r['owners']}/{r['players']} ({r['pct']}%)" if r.get("pct") is not None else "—"
+                        rows.append({"Odznaka":f"{c.get('icon','🏅')} {c.get('name','')}","Jak zdobyć":c.get("desc") or "—","Status":status,"Postęp":progress_value,"Zdobyło graczy":rarity_label})
                     if rows:
                         won=sum(1 for row in rows if row["Status"]=="✅ Zdobyta")
                         st.markdown(f"**{label} · {won}/{len(rows)} zdobytych**")
@@ -2821,6 +2912,8 @@ def render_stats(t=None,readonly:bool=False):
                                     if a.get("match_context"):st.caption(f"Mecz: {a.get('match_context')}")
                                     if a.get("team_context"):st.caption(f"Drużyna: {a.get('team_context')}")
                                     if a.get("detail"):st.caption(str(a.get("detail")))
+                                    r=rarity.get(str(a.get("key"))) or {}
+                                    if r.get("pct") is not None:st.caption(f"Zdobyło {r['owners']} z {r['players']} graczy • {r['pct']}%")
             with bh2:
                 with st.popover("🏅 Zobacz wszystkie",use_container_width=True):
                     st.markdown("**Wszystkie odznaki i warunki zdobycia**")
@@ -3501,10 +3594,14 @@ def render_awards(readonly:bool=False):
 
 
 
-def render_tournament_archive(readonly:bool=True):
+def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widget_prefix:str=""):
     st.subheader("🗂️ Historia turniejów")
-    show_tests=st.checkbox("Pokaż także turnieje testowe",value=False,key=f"archive_tests_{int(readonly)}")
-    rows=db.completed_tournaments(include_tests=show_tests,limit=300)
+    if selected_tid:
+        row=db.archived_tournament(selected_tid)
+        rows=[row] if row and not int(row.get("is_test") or 0) else []
+    else:
+        show_tests=st.checkbox("Pokaż także turnieje testowe",value=False,key=f"archive_tests_{int(readonly)}")
+        rows=db.completed_tournaments(include_tests=show_tests,limit=300)
     if not rows:
         st.info("Nie ma jeszcze zapisanych rozgrywek do pokazania.")
         return
@@ -3519,7 +3616,7 @@ def render_tournament_archive(readonly:bool=True):
         champ=("bez mistrza" if unfinished else (r.get("champion_name") or "—"))
         return f"{prefix} • {day} • {FORMAT_LABELS.get(fmt,fmt)} • {champ}"
     ids=[str(x["id"]) for x in rows]
-    selected=st.selectbox("Wybierz turniej",ids,format_func=label,key=f"archive_select_{int(readonly)}")
+    selected=selected_tid or st.selectbox("Wybierz turniej",ids,format_func=label,key=f"archive_select_{int(readonly)}")
     if not selected:return
     row=by_id[selected];b=db.bundle(selected);t=b.get("tournament") or row;meta=b.get("meta") or {};fmt=str(meta.get("format_key") or row.get("format_key") or "")
     unfinished=str(t.get("status") or row.get("status") or "")=="abandoned"
@@ -3550,7 +3647,7 @@ def render_tournament_archive(readonly:bool=True):
     if scorers:
         st.markdown("#### ⚽ Strzelcy turnieju")
         st.caption(" • ".join(f"{x.get('name')} — {x.get('goals')}" for x in scorers))
-    st.divider();render_schedule(t)
+    st.divider();render_schedule(t,widget_prefix=widget_prefix)
 
     if not readonly:
         st.divider()

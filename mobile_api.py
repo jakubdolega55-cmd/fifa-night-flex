@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from database import Database, MatchAlreadyDecidedError
+from summary_validation import clean_summary
 from logic import (
     FORMAT_LABELS, FORMAT_MATCH_COUNTS, FIXED_TEAMS, BASE_TEAMS, SIX_TEAMS, SEVEN_TEAMS, EIGHT_TEAMS,
     WILDCARD_TEAM_SUGGESTIONS, GAME_VERSIONS, TEAM_MODES, REAL_HELPER_TEAM, normalize_game_version, normalize_team_mode, effective_team_mode,
@@ -191,6 +192,7 @@ class ResultPayload(BaseModel):
     away_penalties: int | None = Field(default=None, ge=0, le=30)
     scorers: ScorersPayload | None = None
     events: list[dict[str, Any]] | None = None
+    summary_preview: dict[str, Any] | None = None
 
 
 class ForfeitPayload(BaseModel):
@@ -444,7 +446,7 @@ MATCH_EVENT_SCAN_SCHEMA["required"] += [
 ]
 
 
-SUMMARY_PARSER_VERSION = "summary-v2-fc27-real-layout"
+SUMMARY_PARSER_VERSION = "summary-v3-auto-validation"
 
 AI_SCREEN_CLASSIFY_SUMMARY_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -562,6 +564,9 @@ SUMMARY RULES:
 - fouls should be extracted when visible because FIFA Night uses them as a small Fair Play component. Cards are still authoritative from Events, so Summary yellow/red-card rows should be preserved in raw_metrics but must not create match events.
 - raw_metrics should preserve every clearly visible Summary row and side-circle metric as label + left/right display strings, even when no standardized field exists (including recovery time, free kicks, penalties and card totals).
 - If more than one Summary screenshot is supplied, merge only consistent visible values; if they conflict, prefer the clearest image and mention the conflict in notes. One complete FC27 Summary screen is normally sufficient.
+- Before returning, check both possession values are individually between 0 and 100 and total 99–101 (rounding allowed). Reinspect the digits and team labels if inconsistent.
+- All count metrics and xG are nonnegative: a stray dash/minus from the display is not a negative measurement. Re-read the visible digits, decimal separators and rows carefully. Resolve plausible OCR ambiguities from the image and its layout; do not invent missing numbers or assume teams.
+- If after checking a particular value is still unreadable, return null for that value rather than blocking the rest of the Summary.
 - If there is no Summary image, set summary.present=false and all standardized fields to null/empty.
 """
 
@@ -597,6 +602,10 @@ def _summary_to_storage(summary: dict[str, Any], context: dict[str, Any]) -> tup
         "mapping":summary.get("mapping_confidence") or "low",
         "mapping_ok":mapping_ok,
     }
+    stats,issues=clean_summary(stats)
+    confidence['validation_issues']=issues
+    if confidence['mapping']=='low':
+        stats['usable_for_awards']=False
     return stats,confidence
 
 
@@ -1348,15 +1357,17 @@ async def match_scan_preview(
 ) -> dict[str, Any]:
     """Mixed Events + Summary scan for one real FIFA Night match.
 
-    Event rows remain preview-only until the existing result confirmation flow saves
-    them. A parsed Summary snapshot is upserted immediately but stays inactive for
-    Awards until the match has a real, non-forfeit result.
+    Both Events and Summary are preview-only until the existing result save.
+    Summary is validated automatically, without an extra confirmation screen.
     """
     admin_ok=bool(x_admin_password and _admin_password() and hmac.compare_digest(str(x_admin_password), _admin_password()))
     if not admin_ok:
         _require_game_control(tournament_id, authorization)
     if not images:
         raise HTTPException(422, "Dodaj co najmniej jedno zdjęcie.")
+    match=next((m for m in db.matches(tournament_id) if int(m.get('match_no') or 0)==int(match_no)),None)
+    if match and (match.get('home_score') is not None or str(match.get('match_status') or 'pending')!='pending'):
+        raise HTTPException(409,"Ten mecz został już rozstrzygnięty. Odśwież stan FIFA Night.")
     try:
         context=db.match_ai_context(tournament_id,int(match_no))
     except ValueError as exc:
@@ -1379,7 +1390,7 @@ async def match_scan_preview(
         })
 
     total_started=time.perf_counter()
-    summary_saved=False
+    summary_preview=None
     summary_meta: dict[str, Any]={"detected":False,"saved":False,"usable_for_awards":False,"parser_version":SUMMARY_PARSER_VERSION}
     classifier_usage: dict[str, Any]={}
     classifier_elapsed=0
@@ -1406,12 +1417,33 @@ async def match_scan_preview(
         if bool(summary.get("present")):
             summary_meta["detected"]=True
             stats,confidence=_summary_to_storage(summary,context)
-            db.upsert_match_summary_stats(
-                tournament_id,int(match_no),str(context.get("game_version") or "FC26"),SUMMARY_PARSER_VERSION,stats,confidence
-            )
-            summary_saved=True
+            # Only problematic reads get one bounded automatic retry. Keep a valid
+            # first read if the retry is unavailable or less complete.
+            issues=confidence.get('validation_issues') or []
+            if issues or confidence.get('summary')=='low' or confidence.get('mapping')=='low' or not confidence.get('mapping_ok'):
+                try:
+                    indices=set(stats.get('source_image_indices') or [])
+                    retry_images=[x for x in prepared if x['image_index'] in indices] or prepared
+                    checked,retry_payload,retry_elapsed=await _openai_structured_vision(
+                        retry_images,_summary_classifier_prompt(context)+"\nSECOND CHECK: inspect the Summary again, especially possession, signs, digits and team mapping.",
+                        AI_SCREEN_CLASSIFY_SUMMARY_SCHEMA,"ea_fc_summary_recheck",timeout_seconds=25.0)
+                    classifier_elapsed+=retry_elapsed
+                    for k,v in (retry_payload.get('usage') or {}).items():
+                        if k in ('input_tokens','output_tokens','total_tokens'):
+                            classifier_usage[k]=int(classifier_usage.get(k) or 0)+int(v or 0)
+                    if (checked.get('summary') or {}).get('present'):
+                        retry_stats,retry_conf=_summary_to_storage(checked['summary'],context)
+                        def quality(st,co):
+                            return (bool(st.get('usable_for_awards')),sum(st.get(side,{}).get(k) is not None for side in ('home','away') for k in ('expected_goals','possession','shots','fouls')),-len(co.get('validation_issues') or []),co.get('summary')!='low')
+                        if quality(retry_stats,retry_conf)>=quality(stats,confidence):
+                            stats,confidence=retry_stats,retry_conf
+                except HTTPException:
+                    pass
+            if stats.get('usable_for_awards'):
+                summary_preview={"stats":stats,"confidence":confidence,"game_version":context.get('game_version'),"parser_version":SUMMARY_PARSER_VERSION,
+                    "tournament_id":str(tournament_id),"match_no":int(match_no),"participants":context.get('participants') or []}
             summary_meta.update({
-                "saved":True,"usable_for_awards":bool(stats.get("usable_for_awards")),
+                "saved":False,"usable_for_awards":bool(stats.get("usable_for_awards")),
                 "source_image_indices":stats.get("source_image_indices") or [],
                 "mapping_confidence":confidence.get("mapping"),"summary_confidence":confidence.get("summary"),
             })
@@ -1445,7 +1477,8 @@ async def match_scan_preview(
         "estimated_cost_usd":round(estimated_cost,8),
         "saved_to_database":False,
         "summary_scan":summary_meta,
-        "summary_saved_to_database":summary_saved,
+        "summary_saved_to_database":False,
+        "summary_preview":summary_preview,
         "phase_times_ms":{"classify_summary":classifier_elapsed,"events":event_elapsed},
     }
 
@@ -1925,6 +1958,11 @@ def get_player_stats() -> dict[str, Any]:
     return {"players": db.all_time_stats(), "server_time": utc_now()}
 
 
+@app.get("/api/v1/stats/badges")
+def get_badge_stats() -> dict[str, Any]:
+    return db.badge_collection_stats(db.achievement_center())
+
+
 @app.get("/api/v1/stats/records")
 def get_records() -> dict[str, Any]:
     return {"records": db.all_time_records(), "server_time": utc_now()}
@@ -1962,7 +2000,7 @@ def get_player_profile(player_id: str) -> dict[str, Any]:
         center = db.achievement_center()
         achievement = next((p for p in center.get("players", []) if str(p.get("player_id")) == str(player_id)), None)
         if achievement is not None:
-            achievement={**achievement,"catalog":center.get("catalog") or []}
+            achievement={**achievement,"catalog":center.get("catalog") or [],"rarity":db.badge_collection_stats(center)["rarity"]}
     except Exception: achievement = None
     try: awards = db.player_award_wins(player_id)
     except Exception: awards = []
@@ -2258,7 +2296,7 @@ def save_match_result(tournament_id: str, match_no: int, payload: ResultPayload,
         try:events,_=_normalize_events_for_save(match,fmt,int(payload.home_score),int(payload.away_score),events)
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     try:
-        db.save_result(tournament_id,int(match_no),int(payload.home_score),int(payload.away_score),payload.home_penalties,payload.away_penalties,scorers,events)
+        db.save_result(tournament_id,int(match_no),int(payload.home_score),int(payload.away_score),payload.home_penalties,payload.away_penalties,scorers,events,summary_preview=payload.summary_preview)
     except MatchAlreadyDecidedError as exc:
         raise HTTPException(409,str(exc)) from exc
     except ValueError as exc:
@@ -2288,6 +2326,7 @@ def forfeit_match(tournament_id: str, match_no: int, payload: ForfeitPayload, au
     if not current or int(current.get("match_no") or 0)!=int(match_no):
         raise HTTPException(409,"Kolejność FIFA Night zmieniła się na innym urządzeniu. Odśwież ekran.")
     try: db.forfeit_match(tournament_id,int(match_no),payload.forfeiting_player_id)
+    except MatchAlreadyDecidedError as exc: raise HTTPException(409,str(exc)) from exc
     except ValueError as exc: raise HTTPException(422,str(exc)) from exc
     return live_payload()
 
@@ -2312,6 +2351,7 @@ def defer_match(tournament_id: str, match_no: int, authorization: str | None = H
 def skip_match(tournament_id: str, match_no: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     _require_game_control(tournament_id,authorization)
     try: db.skip_match(tournament_id,int(match_no))
+    except MatchAlreadyDecidedError as exc: raise HTTPException(409,str(exc)) from exc
     except ValueError as exc: raise HTTPException(422,str(exc)) from exc
     return live_payload()
 
@@ -2348,8 +2388,7 @@ def get_history(include_tests: bool = Query(default=False)) -> dict[str, Any]:
 
 @app.get("/api/v1/history/{tournament_id}")
 def get_history_detail(tournament_id: str) -> dict[str, Any]:
-    rows=db.completed_tournaments(include_tests=True,limit=500)
-    row=next((x for x in rows if str(x.get("id"))==str(tournament_id)),None)
+    row=db.archived_tournament(tournament_id)
     if not row: raise HTTPException(404,"Nie znaleziono pozycji w Historii.")
     b=db.bundle(tournament_id);t=b.get("tournament") or {};fmt=str((b.get("meta") or {}).get("format_key") or row.get("format_key") or "")
     player_names={str(p.get("id") or p.get("player_id") or ""):str(p.get("name") or "") for p in (b.get("players") or [])}

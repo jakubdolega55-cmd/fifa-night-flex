@@ -1,5 +1,7 @@
 # FIFA Night Flex 1.1.3 — TEST CANDIDATE
 
+**Aktualna baza: R36 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-11-30_R36.md`. Poniżej pozostają wcześniejsze notatki projektu; aktualne decyzje i testy w checkpointach R34–R36.
+
 Aktualna paczka testowa: Streamlit laptop/TV + FastAPI/Render + Neon PostgreSQL + PWA/Android.
 
 ## Najważniejszy cel tej paczki
@@ -18,7 +20,7 @@ Nie trzeba budować APK do pierwszego testu. Telefon może działać przez PWA, 
 - Laureat pozostaje na ekranie bez limitu czasu do kliknięcia `NASTĘPNA KATEGORIA`.
 - TOP3 jest zapisywane w losowej kolejności, bez pokazywania miejsc 1/2/3.
 - Tryb testowy pozwala wystartować Galę bez pełnego zestawu laureatów.
-- W test mode dostępny jest reset wszystkich laureatów danego roku.
+- Reset laureatów bieżącego sezonu dostępny jest dla odblokowanego administratora po potwierdzeniu (R32).
 - Finalnie należy ustawić `FIFA_GALA_TEST_MODE=0`.
 
 ## Summary z ekranów EA FC
@@ -81,15 +83,15 @@ Hiszpania i Brazylia mają obniżoną szansę trafienia dla zwycięzcy/finalisty
 ## Wersje
 
 - Mobile/PWA: `1.1.3`
-- Android versionCode: `15`
+- Android versionCode: `16`
 - API: `1.1.3`
 
 ## Testy backendu
 
-W tym kandydacie przeszły m.in.:
+Aktualne testy: `python validate_backend.py` (pełna regresja) i `TEST_STATUS.txt`. Wcześniejsze testy obejmowały m.in.:
 - Python compile
 - Awards/Gala backend + TV + controller + closeout
-- mobile API 51/51
+- mobile API 52/52
 - FC27 clubs/nationals
 - FC26/FC27 versioning/aliases
 - Swiss8/10
@@ -104,4 +106,4 @@ Nie wykonano w tym środowisku fizycznego testu PWA na Renderze ani Streamlit TV
 
 ## Start
 
-Najpierw przeczytaj `DEPLOY_TEST_GALA_PWA_STREAMLIT.md`.
+Najpierw przeczytaj `BACKUP_AND_RELEASE_R36.md`.

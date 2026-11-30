@@ -12,3 +12,10 @@ mobile/.env.*
 mobile/dist/
 *.apk
 *.aab
+
+# Private backups and offline restore files
+fifa-night-backup-*.json
+*.db
+*.sqlite
+*.sqlite3
+*.dump
