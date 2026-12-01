@@ -66,6 +66,16 @@ for i in range(1,7):match('dna',i,'A','B',3,1,'A',summary=summary,stage='FINAL' 
 p=D.player_profile('A');assert p['player_dna']['axes'][0]['matches']==6 and p['player_dna']['axes'][0]['value'] is not None
 assert next(a for a in p['player_dna']['axes'] if a['key']=='mentality')['value'] is None
 assert next(r for r in p['tournament_history'] if r['tournament_id']=='dna')['elo'] is not None
+# R39: reference is shared even with other players' games; unrelated matches
+# must not contaminate the existing profile's personal advanced statistics.
+event('reference',8,pids='CDAB')
+for i in range(1,11):match('reference',i,'C','D',4,2,'C',summary={'home':{'expected_goals':3.5,'shots':14,'possession':60},'away':{'expected_goals':2,'shots':8,'possession':40},'usable_for_awards':True})
+pa0=D.player_profile('A');pc0=D.player_profile('C')
+assert pa0['player_dna']['reference']==pc0['player_dna']['reference']
+assert pa0['player_dna']['reference']['matches']==16
+assert pa0['advanced_stats']==p['advanced_stats'],(pa0['advanced_stats'],p['advanced_stats'])
+assert pa0['player_dna']['axes'][0]['matches']==6
+assert pc0['player_dna']['axes'][0]['matches']==10
 # R38: real database event orientation, own goal credit, incomplete timeline,
 # and actual DE score instead of synthetic bonus. Existing ELO assertions above unchanged.
 event('pressure',6,pids='ABCD')

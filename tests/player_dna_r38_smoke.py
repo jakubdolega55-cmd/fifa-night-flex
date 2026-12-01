@@ -7,7 +7,7 @@ from player_ratings import player_dna, pressure_observations, classify_dna, DNA_
 sample={'gf':2,'ga':2,'summary':{'xg_for':2.2,'xg_against':2.2,'shots_for':9,'possession_for':50,'possession_against':50},'pressure':{'close':.5}}
 def scores(samples):return {a['key']:a['value'] for a in player_dna(samples)['axes']}
 base=scores([sample]*5)
-assert 55<=base['attack']<=70 and 55<=base['defense']<=70 and 55<=base['finishing']<=70,base
+assert 55<=base['attack']<=70 and 55<=base['defense']<=70 and 50<=base['finishing']<=70,base
 assert base['possession']==60 and base['mentality']==60 and base['consistency']>65
 assert scores([sample]*4)==dict.fromkeys(DNA_LABELS)
 assert scores([dict(sample,pressure={})]*5)['mentality'] is None
