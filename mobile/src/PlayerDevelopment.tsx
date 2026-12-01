@@ -3,8 +3,8 @@ import {Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {colors} from './theme';
 import {Card,Chip,HScroll,Muted,Pill} from './ui';
 
-export type CareerRow={tournament_id:string;official_no:number;status:string;date:string;format_key:string;game_version:string;player_count:number;team:string;place:number|null;matches:number;w:number;d:number;l:number;gf:number;ga:number;win_pct:number|null;goals_per_match:number|null;xg_per_match:number|null};
-const metrics=[{key:'win_pct',name:'Wygrane %',digits:1,suffix:'%'},{key:'goals_per_match',name:'Gole / mecz',digits:2,suffix:''},{key:'xg_per_match',name:'xG / mecz',digits:2,suffix:''},{key:'place',name:'Miejsce',digits:0,suffix:'.'}] as const;
+export type CareerRow={tournament_id:string;official_no:number;status:string;date:string;format_key:string;game_version:string;player_count:number;team:string;place:number|null;matches:number;w:number;d:number;l:number;gf:number;ga:number;win_pct:number|null;goals_per_match:number|null;xg_per_match:number|null;elo?:number|null};
+const metrics=[{key:'win_pct',name:'Wygrane %',digits:1,suffix:'%'},{key:'goals_per_match',name:'Gole / mecz',digits:2,suffix:''},{key:'xg_per_match',name:'xG / mecz',digits:2,suffix:''},{key:'place',name:'Miejsce',digits:0,suffix:'.'},{key:'elo',name:'ELO',digits:0,suffix:''}] as const;
 const dateLabel=(v:string)=>{const a=String(v||'').slice(0,10).split('-');return a.length===3?`${a[2]}.${a[1]}.${a[0]}`:'—'};
 const valueLabel=(v:number|null,digits:number,suffix:string)=>v==null?'—':`${v.toFixed(digits).replace('.',',')}${suffix}`;
 
@@ -19,9 +19,9 @@ export function PlayerDevelopment({history}:{history:CareerRow[]}){
  const chosenIndex=rows.findIndex(r=>r.tournament_id===chosen?.tournament_id);
  const chosenValue=chosenIndex<0?null:values[chosenIndex];
  const finite=values.filter((v):v is number=>v!==null);
- const min=placement?1:0;
- const max=placement?Math.max(2,...rows.map(r=>r.player_count||1),...finite):m.key==='win_pct'?100:Math.max(1,Math.ceil(Math.max(0,...finite)));
- const ticks=placement?Array.from(new Set([1,Math.ceil((max+1)/2),max])):[max,max*.75,max*.5,max*.25,0];
+ const min=placement?1:m.key==='elo'?Math.floor((Math.min(1000,...finite)-20)/20)*20:0;
+ const max=placement?Math.max(2,...rows.map(r=>r.player_count||1),...finite):m.key==='win_pct'?100:m.key==='elo'?Math.ceil((Math.max(1000,...finite)+20)/20)*20:Math.max(1,Math.ceil(Math.max(0,...finite)));
+ const ticks=placement?Array.from(new Set([1,Math.ceil((max+1)/2),max])):[max,min+(max-min)*.75,min+(max-min)*.5,min+(max-min)*.25,min];
  const graphHeight=148,top=10,left=42,right=20;
  const chartWidth=Math.max(width, left+right+Math.max(1,rows.length-1)*42);
  const x=(i:number)=>rows.length===1?(left+(chartWidth-right-left)/2):left+(chartWidth-right-left)*i/(rows.length-1);
@@ -44,7 +44,7 @@ export function PlayerDevelopment({history}:{history:CareerRow[]}){
    </ScrollView>:<View style={st.empty}><Muted center>Brak zapisanych danych dla tej statystyki w wybranym zakresie.</Muted></View>}
   </View>
   <View style={st.split}><Text style={st.small}>ZAKRES</Text><View style={{flexDirection:'row',gap:5}}>{[5,10,0].map(n=><Chip key={n} label={n?String(n):'Wszystkie'} active={limit===n} onPress={()=>{setLimit(n);setSelected(null)}}/>)}</View></View>
-  <Muted>{placement?'1. miejsce na górze. Niedokończone turnieje nie mają miejsca.':m.key==='xg_per_match'?'Tylko wiarygodne Summary. Brak danych = przerwa na wykresie.':m.key==='win_pct'?'Wygrane obejmują rozstrzygnięcia po karnych.':'Gole z gry, bez technicznego +1 w finale DE.'}</Muted>
+  <Muted>{placement?'1. miejsce na górze. Niedokończone turnieje nie mają miejsca.':m.key==='xg_per_match'?'Tylko wiarygodne Summary. Brak danych = przerwa na wykresie.':m.key==='elo'?'ELO po ostatnim meczu gracza w danym FIFA Night (także wcześniejsze 1v1).':m.key==='win_pct'?'Wygrane obejmują rozstrzygnięcia po karnych.':'Gole z gry, bez technicznego +1 w finale DE.'}</Muted>
  </Card>;
 }
 
