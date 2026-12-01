@@ -191,7 +191,7 @@ function SettingsScreen({
       <Card>
         <Text style={s.cardTitle}>ℹ️ FIFA Night</Text>
         <Muted>Aplikacja {APP_VERSION} • {Platform.OS==='web'?'iPhone / PWA':'Android'}</Muted>
-        <Muted>Wyniki i historia są wspólne z wersją Streamlit. Telefon jest pilotem, Neon pamięta resztę.</Muted>
+        <Muted>Wyniki i historia są wspólne z wersją Streamlit.</Muted>
         {Platform.OS==='web'?<><Muted>Na iPhonie otwórz FIFA Night w Safari → Udostępnij → Dodaj do ekranu początkowego. Po instalacji uruchamiaj aplikację z ikony.</Muted><Muted>Wersja web wymaga internetu. Niewygaszanie ekranu zależy od obsługi przez Safari/iOS.</Muted></>:null}
       </Card>
     </ScrollView>
