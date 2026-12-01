@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from player_ratings import replay_elo, player_dna
+from player_ratings import replay_elo, player_dna, pressure_observations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -5692,11 +5692,20 @@ class Database:
             key=(hist['tournament_id'],hist['match_no'])
             hist.update({'elo':elo_matches.get((*key,pid))})
             ev=[e for e in events_by_match.get(key,[]) if not int(e.get('synthetic_de') or 0)]
-            cards=None
-            if ev:
-                own_cards=[e for e in self._events_with_derived_second_yellow_reds(ev) if e.get('actor_player_id')==pid]
-                cards=(sum(e.get('event_type')=='yellow_card' for e in own_cards),sum(e.get('event_type')=='red_card' for e in own_cards))
-            dna_samples.append({'gf':gf,'ga':ga,'summary':hist.get('summary'),'cards':cards})
+            # Mentality uses actual score, not the technical DE advantage. For
+            # comeback/lead retention require a complete, correctly attributed goal timeline.
+            goal_types={'normal_goal','penalty_goal','own_goal'}
+            goals=[e for e in ev if e.get('event_type') in goal_types]
+            sides=[('for' if e.get('credited_player_id')==pid else 'against'
+                    if e.get('credited_player_id') in (m.get('home_player_id'),m.get('away_player_id')) else None) for e in goals]
+            hp,ap=m.get('home_penalties'),m.get('away_penalties')
+            shootout=None
+            if gf==ga and hp is not None and ap is not None and hp!=ap:
+                shootout='W' if (hp>ap)==(m.get('home_player_id')==pid) else 'L'
+            decisive=(m.get('format_key')!='duel1v1' and m.get('stage') in
+                      {'QF','BARRAGE','SF','LB','LB_FINAL','WB_FINAL','FINAL','RESET_FINAL','FINAL3'})
+            pressure=pressure_observations(gf,ga,shootout=shootout,decisive=decisive,goal_sides=sides if goals else None)
+            dna_samples.append({'gf':gf,'ga':ga,'summary':hist.get('summary'),'pressure':pressure})
         career=[]
         for r in official_rows:
             tid0=str(r["id"])

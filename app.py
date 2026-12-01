@@ -2643,6 +2643,7 @@ def render_player_ratings(profile:dict):
     if not axes:return
     st.markdown("#### 🧬 Player DNA")
     st.markdown(f"**{dna.get('style') or 'Profil w budowie'}**")
+    if dna.get("style_reason"):st.caption(dna["style_reason"])
     import matplotlib.pyplot as plt
     import math
     fig,ax=plt.subplots(figsize=(5,4),subplot_kw={"projection":"polar"},facecolor="#0b1726",layout="constrained")
@@ -2654,9 +2655,9 @@ def render_player_ratings(profile:dict):
     ax.plot(angles+[angles[0]],plot+[plot[0]],color="#34d399",marker="o",lw=2)
     if all(v is not None for v in vals):ax.fill(angles+[angles[0]],plot+[plot[0]],color="#34d399",alpha=.22)
     st.pyplot(fig,use_container_width=True);plt.close(fig)
-    st.caption("Skala 0–100; minimum 5 wiarygodnych meczów dla danej cechy. Brak danych = —. Regularność oznacza powtarzalność różnicy bramek, nie siłę gracza.")
+    st.caption("Skala 0–100; minimum 5 wiarygodnych meczów dla danej cechy. Brak danych = —. Posiadanie opisuje styl, nie jakość gry.")
     with st.expander("Jak liczymy Player DNA?"):
-        st.write("Ofensywa: gole, xG, strzały. Skuteczność: gole/strzały i gole względem xG. Defensywa: stracone gole, xGA, czyste konta. Dyscyplina: faule i kartki. Posiadanie: średni udział w grze. Regularność: zmienność bilansu bramek. Stałe skale, nie ranking względem innych graczy.")
+        st.write("Ofensywa: gole (40%), xG (35%), strzały (25%). Skuteczność: wykorzystanie strzałów i gole względem xG (po 50%). Defensywa: stracone gole (45%), xGA (40%), czyste konta (15%). Mentalność: karne, wyrównane mecze, decydujące fazy, odrabianie strat i utrzymanie prowadzenia (dwie ostatnie tylko z pełną kolejnością goli). Regularność: stabilność różnicy bramek (60%) i jakość wyników (40%). Posiadanie: średni udział w grze. Stałe skale, nie ranking względem innych graczy. Style złożone mają pierwszeństwo, potem mocne cechy, a na końcu profil ogólny.")
         st.dataframe(pd.DataFrame([{"Cecha":a['label'],"Ocena":a['value'],"Mecze":a['matches']} for a in axes]),hide_index=True,use_container_width=True)
 
 

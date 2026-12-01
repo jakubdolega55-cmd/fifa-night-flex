@@ -1,6 +1,6 @@
 # FIFA Night Flex 1.1.3 — TEST CANDIDATE
 
-**Aktualna baza: R37 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-01_R37.md`. Poniżej pozostają wcześniejsze notatki projektu; aktualne decyzje i testy w checkpointach R34–R37.
+**Aktualna baza: R38 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-01_R38.md`. Poniżej pozostają wcześniejsze notatki projektu; aktualne decyzje i testy w checkpointach R34–R38.
 
 Aktualna paczka testowa: Streamlit laptop/TV + FastAPI/Render + Neon PostgreSQL + PWA/Android.
 
