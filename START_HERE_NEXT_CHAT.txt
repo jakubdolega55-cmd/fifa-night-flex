@@ -1,7 +1,7 @@
-FIFA NIGHT FLEX — R38 / Android V16
+FIFA NIGHT FLEX — R39 / Android V16
 
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-01_R38.md
-Checkpoint: CHECKPOINT_2026-12-01_PLAYER_DNA_2_R38.md
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-01_R39.md
+Checkpoint: CHECKPOINT_2026-12-01_PLAYER_DNA_3_R39.md
 Wdrożenie i backup: BACKUP_AND_RELEASE_R36.md
 Testy: TEST_STATUS.txt
 Nie dodawać H2H, Wrapped, alertów, Hall of Fame ani draftu. Nie zmieniać zasad losowania i odznak.

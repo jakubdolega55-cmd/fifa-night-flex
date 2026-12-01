@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from player_ratings import replay_elo, player_dna, pressure_observations
+from player_ratings import replay_elo, player_dna, pressure_observations, dna_reference
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -5512,9 +5512,8 @@ class Database:
                 JOIN tournaments t ON t.id=m.tournament_id
                 WHERE t.status IN ('active','completed','abandoned') AND t.is_test=0
                   AND m.home_score IS NOT NULL AND COALESCE(m.match_status,'played')<>'forfeit'
-                  AND (m.home_player_id=? OR m.away_player_id=?)
                 ORDER BY COALESCE(m.played_at,t.completed_at,t.created_at),m.tournament_id,m.match_no
-            """,(pid,pid))
+            """)
             event_rows=self._fetchall(conn,"""
                 SELECT me.tournament_id,me.match_no,me.event_order,me.event_type,me.minute_label,
                        me.actor_player_id,me.credited_player_id,me.actor_team_name,me.credited_team_name,
@@ -5556,6 +5555,22 @@ class Database:
             except Exception: stats={}
             if isinstance(stats,dict):
                 summary_by_match[(str(row.get("tournament_id") or ""),int(row.get("match_no") or 0))]=stats
+        def _metric(obj,key):
+            try:
+                value=obj.get(key)
+                return None if value is None or isinstance(value,bool) else float(value)
+            except Exception:return None
+        def _fin_side(stats,side):
+            raw=stats.get(side) or {}
+            return {'xg_for':_metric(raw,'expected_goals'),'shots_for':_metric(raw,'shots')}
+        reference_pairs=[]
+        for m in matches:
+            if not m.get('home_player_id') or not m.get('away_player_id') or m.get('home_player_id')==m.get('away_player_id') or m.get('away_score') is None:continue
+            stats=summary_by_match.get((str(m['tournament_id']),int(m['match_no']))) or {}
+            if not stats.get('usable_for_awards'):continue
+            hs,ass=self._stats_score_pair(m)
+            reference_pairs.append((hs,ass,_fin_side(stats,'home'),_fin_side(stats,'away')))
+        rating_reference=dna_reference(reference_pairs)
         events_by_match=defaultdict(list)
         for row in event_rows:
             events_by_match[(str(row.get("tournament_id") or ""),int(row.get("match_no") or 0))].append(row)
@@ -5586,11 +5601,6 @@ class Database:
             stats=summary_by_match.get((tid,match_no)) or {}
             if isinstance(stats,dict) and bool(stats.get("usable_for_awards")):
                 shome=stats.get("home") or {};saway=stats.get("away") or {};mine,sopp=(shome,saway) if home else (saway,shome)
-                def _metric(obj,key):
-                    try:
-                        value=obj.get(key)
-                        return None if value is None or isinstance(value,bool) else float(value)
-                    except Exception:return None
                 summary_detail={
                     "xg_for":_metric(mine,"expected_goals"),"xg_against":_metric(sopp,"expected_goals"),
                     "shots_for":_metric(mine,"shots"),"shots_against":_metric(sopp,"shots"),
@@ -5635,6 +5645,7 @@ class Database:
                 return float(v)
             except Exception:return None
         for row in summary_rows:
+            if str(pid) not in (str(row.get("home_player_id") or ""),str(row.get("away_player_id") or "")):continue
             try:stats=json.loads(row.get("stats_json") or "{}")
             except Exception:stats={}
             if not isinstance(stats,dict) or not bool(stats.get("usable_for_awards")):
@@ -5705,7 +5716,7 @@ class Database:
             decisive=(m.get('format_key')!='duel1v1' and m.get('stage') in
                       {'QF','BARRAGE','SF','LB','LB_FINAL','WB_FINAL','FINAL','RESET_FINAL','FINAL3'})
             pressure=pressure_observations(gf,ga,shootout=shootout,decisive=decisive,goal_sides=sides if goals else None)
-            dna_samples.append({'gf':gf,'ga':ga,'summary':hist.get('summary'),'pressure':pressure})
+            dna_samples.append({'gf':gf,'ga':ga,'summary':hist.get('summary'),'pressure':pressure,'result':hist.get('result')})
         career=[]
         for r in official_rows:
             tid0=str(r["id"])
@@ -5717,7 +5728,7 @@ class Database:
                 "matches":n,**{k:row[k] for k in ("w","d","l","gf","ga")},
                 "win_pct":round(100*row["w"]/n,1) if n else None,"goals_per_match":round(row["gf"]/n,2) if n else None,
                 "xg_per_match":round(sum(row["xg"])/len(row["xg"]),2) if row["xg"] else None,"elo":elo_tournaments.get((tid0,pid))})
-        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1],"elo":elo,"player_dna":player_dna(dna_samples)}
+        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1],"elo":elo,"player_dna":player_dna(dna_samples,rating_reference)}
 
 
     def player_award_wins(self, player_id: str) -> list[dict]:

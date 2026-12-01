@@ -38,8 +38,8 @@ def replay_elo(matches, result_for_player):
     return ranking,per_match,per_tournament
 
 
-# R38: fixed reference scales (not rankings/percentiles). Midrange is deliberately
-# centred on plausible FIFA Night performances, not on professional football.
+# R39: shared match reference for attacking/finishing/defending; fixed pressure scales.
+# No percentile ranking, no artificial separation of players.
 DNA_MIN_MATCHES = 5
 DNA_LABELS = {'attack':'Ofensywa','finishing':'Skuteczność','defense':'Defensywa',
               'mentality':'Mentalność','possession':'Posiadanie','consistency':'Regularność'}
@@ -89,8 +89,10 @@ def pressure_observations(gf,ga,*,shootout=None,decisive=False,goal_sides=None):
 # Conditions: (axis, operator, threshold), or (axis-axis, operator, threshold).
 DNA_STYLE_TIERS = (
     (
+        ('Kompletny zawodnik', [('attack','>=',70),('defense','>=',70),('mentality','>=',65),('consistency','>=',65),('finishing','>=',60)]),
         ('Ofensywny dominator', [('attack','>=',80),('possession','>=',75),('finishing','>=',65)]),
         ('Mistrz kontrataku', [('possession','<=',43),('attack','>=',70),('finishing','>=',78)]),
+        ('Skuteczny bez piłki', [('possession','<=',48),('finishing','>=',72),('attack','>=',48),('attack','<=',69)]),
         ('Twierdza nie do zdobycia', [('defense','>=',82),('mentality','>=',70)]),
         ('Mentalny wojownik', [('mentality','>=',82),('consistency','>=',65),('mentality-consistency','>=',8)]),
         ('Ofensywny ryzykant', [('attack','>=',75),('defense','<=',52),('attack-defense','>=',25)]),
@@ -98,10 +100,12 @@ DNA_STYLE_TIERS = (
         ('Defensywny pragmatyk', [('defense','>=',75),('attack','<=',58),('defense-attack','>=',18)]),
         ('Kontroler tempa', [('possession','>=',78),('consistency','>=',72),('attack','<=',72)]),
         ('Nieprzewidywalny rywal', [('consistency','<=',43),('attack','>=',68)]),
+        ('Kontrola bez zagrożenia', [('possession','>=',60),('attack','<=',48)]),
+        ('Oszczędny finalizator', [('attack','>=',45),('attack','<=',55),('finishing','>=',80),('defense','>=',60)]),
+        ('Poszukujący rytmu', [('attack','<=',45),('defense','<=',55),('consistency','<=',50)]),
     ),
     (
-        ('Skuteczny bez piłki', [('possession','<=',48),('finishing','>=',72),('finishing-possession','>=',25)]),
-        ('Kliniczny egzekutor', [('finishing','>=',75),('finishing-attack','>=',5)]),
+        ('Kliniczny egzekutor', [('finishing','>=',78),('attack','>=',58)]),
         ('Mistrz kontroli', [('possession','>=',75)]),
         ('Ofensywny motor', [('attack','>=',75)]),
         ('Defensywny specjalista', [('defense','>=',75)]),
@@ -125,39 +129,69 @@ def classify_dna(scores):
         keys=list(dict.fromkeys(k for key,_,_ in conditions for k in key.split('-')))
         return 'Wyróżniające cechy: '+', '.join(f'{DNA_LABELS[k].lower()} {scores[k]}/100' for k in keys)+'.'
     for tier,rules in enumerate(DNA_STYLE_TIERS,1):
+        # A genuinely balanced profile is more descriptive than one generic
+        # strength. Specific combinations still take priority.
+        if tier==2 and min(scores[k] for k in DNA_LABELS)>=55 and max(scores[k] for k in DNA_LABELS)-min(scores[k] for k in DNA_LABELS)<=22:
+            return 'Zrównoważony taktyk','Wszystkie sześć ocen wynosi co najmniej 55 i różni się najwyżej o 22 pkt.',2
         eligible=[]
         for order,(name,conditions) in enumerate(rules):
             margins=[surplus(c) for c in conditions]
-            if min(margins)>=0:eligible.append((mean(margins),-order,name,conditions))
+            if min(margins)>=0:eligible.append((mean(min(v,25) for v in margins),-order,name,conditions))
         if eligible:
             _,_,name,conditions=max(eligible,key=lambda v:(v[0],v[1]))
             reason=evidence(conditions)
             if name=='Mistrz kontrataku':reason+=' To profil wyników bez piłki, nie pomiar samych kontrataków.'
             return name,reason,tier
-    # Balanced only if all six traits are reasonably similar and at least average.
-    if min(scores.values())>=50 and max(scores.values())-min(scores.values())<=22:
-        return 'Zrównoważony taktyk','Wszystkie sześć ocen jest co najmniej przeciętnych i różni się najwyżej o 22 pkt.',3
     strongest=sorted(DNA_LABELS,key=lambda k:-scores[k])[:2]
     return 'Styl w trakcie kształtowania','Najwyższe oceny: '+', '.join(f'{DNA_LABELS[k].lower()} {scores[k]}/100' for k in strongest)+'. Brak wyraźnego stylu według progów.',3
 
 
-def player_dna(samples):
-    """R38: calibrated fixed scales, same-match coverage, no missing-as-zero.
+def _finishing_sample(gf, q):
+    g=_number(gf);xg=_number(q.get('xg_for'));shots=_number(q.get('shots_for'))
+    if g is None or xg is None or shots is None or shots<=0:return None
+    return g,xg,shots
+
+
+def dna_reference(pairs):
+    """Pooled reference from complete two-sided official matches.
+
+    At least ten matches with both sides valid. Small pools use an explicit fixed
+    reference. The reference includes all eligible players, not only full DNA
+    profiles, and is shared by all profiles. No forced ranking or min/max scaling.
+    """
+    totals=[0.0,0.0,0.0];n=0;clean=0
+    for gf,ga,home,away in pairs:
+        a=(_number(gf),_number(home.get('xg_for')),_number(home.get('shots_for')))
+        b=(_number(ga),_number(away.get('xg_for')),_number(away.get('shots_for')))
+        if any(v is None for v in (*a,*b)):continue
+        n+=1;clean+=int(gf==0)+int(ga==0)
+        for i in range(3):totals[i]+=a[i]+b[i]
+    g,x,sh=totals
+    if n>=10 and g>0 and x>0 and sh>0:
+        return {'source':'fifa_night','matches':n,'conversion':g/sh,'goals_per_xg':g/x,'goals':g/(2*n),'xg':x/(2*n),'shots':sh/(2*n),'clean_rate':clean/(2*n)}
+    return {'source':'fixed','matches':n,'conversion':.25,'goals_per_xg':1.0,'goals':2.5,'xg':2.2,'shots':9.,'clean_rate':.15}
+
+
+def player_dna(samples, reference=None):
+    """R39: pooled attack/finishing/defense reference and fixed outcome scales.
 
     No dependency on other players' ratings, AI, or changes in ELO.
     """
+    reference=reference or dna_reference([])
+    attack_anchors=[(0,0),(.4,25),(.65,45),(1,70),(1.3,88),(1.65,98),(2,100)]
+    defense_anchors=[(0,100),(.4,95),(.65,88),(1,70),(1.3,48),(1.65,25),(2.2,0)]
+    attack=[]
+    finishing_detail=None
     buckets=defaultdict(list);margins=[];results=[];finishing=[];defense=[];pressure_counts=defaultdict(int)
     for s in samples:
         gf,ga=s['gf'],s['ga'];q=s.get('summary') or {}
         xg=_number(q.get('xg_for'));xga=_number(q.get('xg_against'));shots=_number(q.get('shots_for'));pos=_number(q.get('possession_for'),100);opp_pos=_number(q.get('possession_against'),100)
         margins.append(gf-ga)
-        results.append(1.0 if gf>ga else 0.0 if gf<ga else 0.5)
+        results.append({'W':1.0,'D':0.5,'L':0.0}.get(s.get('result'), 1.0 if gf>ga else 0.0 if gf<ga else 0.5))
         if xg is not None and shots is not None:
-            buckets['attack'].append(.40*_scale(gf,[(0,0),(1,35),(2.5,65),(4.5,95),(6,100)])
-                +.35*_scale(xg,[(0,0),(1,35),(2.2,65),(4,95),(5,100)])
-                +.25*_scale(shots,[(0,0),(4,35),(9,65),(16,95),(20,100)]))
-        if xg is not None and shots is not None and shots>0:
-            finishing.append((gf,xg,shots))
+            attack.append((gf,xg,shots))
+        fin=_finishing_sample(gf,q)
+        if fin is not None:finishing.append(fin)
         if xga is not None:
             defense.append((ga,xga))
         if pos is not None and opp_pos is not None and 99<=pos+opp_pos<=101:
@@ -169,29 +203,44 @@ def player_dna(samples):
             buckets['mentality'].append(mean(valid))
             for k,v in pressure.items():
                 if k in ('shootout','close','decisive','comeback','hold_lead') and v in (0,0.5,1):pressure_counts[k]+=1
+    if attack:
+        n=len(attack);g,x,sh=map(mean,zip(*attack))
+        buckets['attack']=[.40*_scale(g/reference['goals'],attack_anchors)+.35*_scale(x/reference['xg'],attack_anchors)+.25*_scale(sh/reference['shots'],attack_anchors)]*n
     if finishing:
-        # Aggregate ratios reduce noise from games with very few attempts.
+        # Compare actual goals to what the same chances/attempts yield in our
+        # own matches. A two-goal neutral prior moderates small denominators.
         goals,xgs,shots=map(sum,zip(*finishing));n=len(finishing)
-        conversion=_scale(goals/shots,[(0,0),(.1,35),(.2,65),(.35,90),(.5,100)])
-        # +0.5 xG and goals shrink tiny denominators towards the neutral ratio 1.
-        efficiency=_scale((goals+.5)/(xgs+.5),[(0,0),(.5,35),(1,65),(1.5,90),(2,100)])
-        buckets['finishing']=[.5*conversion+.5*efficiency]*n
+        conversion_ref=reference['conversion'];xg_ref=reference['goals_per_xg']
+        anchors=[(0,0),(.5,18),(.75,38),(1,60),(1.25,80),(1.6,95),(2,100)]
+        conversion=_scale((goals+2)/(shots*conversion_ref+2),anchors)
+        efficiency=_scale((goals+2)/(xgs*xg_ref+2),anchors)
+        # Efficiency matters most, but a tiny output should not imply elite finishing.
+        production=_scale(goals/n/reference['goals'],attack_anchors)
+        buckets['finishing']=[.25*conversion+.55*efficiency+.20*production]*n
+        finishing_detail={'goals':int(goals),'shots':int(shots),'xg':round(xgs,2),
+                          'conversion_pct':round(100*goals/shots,1),
+                          'goals_per_xg':round(goals/xgs,2) if xgs>0 else None,
+                          'reference_conversion_pct':round(100*conversion_ref,1),
+                          'reference_goals_per_xg':round(xg_ref,2),
+                          'reference_matches':reference['matches'],'reference_source':reference['source']}
     if defense:
         n=len(defense)
-        goals=mean(_scale(ga,[(0,100),(1,85),(2.5,65),(4,35),(6,0)]) for ga,_ in defense)
-        xga=mean(_scale(xg,[(0,100),(1,85),(2.2,65),(4,35),(6,0)]) for _,xg in defense)
-        clean=_scale(sum(ga==0 for ga,_ in defense)/n,[(0,35),(.15,65),(.35,90),(.6,100)])
+        goals=_scale(mean(ga for ga,_ in defense)/reference['goals'],defense_anchors)
+        xga=_scale(mean(xg for _,xg in defense)/reference['xg'],defense_anchors)
+        # Clean sheets are rare: avoid a discontinuity when the pool has none.
+        clean_base=max(.05,reference['clean_rate'])
+        clean=_scale((sum(ga==0 for ga,_ in defense)/n)/clean_base,[(0,35),(1,70),(2,90),(3,100)])
         buckets['defense']=[.45*goals+.40*xga+.15*clean]*n
     if margins:
         stability=_scale(pstdev(margins),[(0,100),(1,88),(2,65),(3,42),(5,0)])
-        quality=_scale(mean(results),[(0,20),(.5,65),(1,100)])
-        buckets['consistency']=[.60*stability+.40*quality]*len(margins)
+        quality=_scale(mean(results),[(0,0),(.25,30),(.5,65),(.75,90),(1,100)])
+        buckets['consistency']=[.35*stability+.65*quality]*len(margins)
     if buckets['mentality']:
         n=len(buckets['mentality'])
         # Two neutral pseudo-observations dampen extreme scores in small samples.
         rate=(sum(buckets['mentality'])+1)/(n+2)
-        buckets['mentality']=[_scale(rate,[(0,20),(.5,60),(1,100)])]*n
+        buckets['mentality']=[_scale(rate,[(0,0),(.25,25),(.5,60),(.75,90),(1,100)])]*n
     axes=[{'key':k,'label':label,'value':round(mean(buckets[k])) if len(buckets[k])>=DNA_MIN_MATCHES else None,'matches':len(buckets[k])} for k,label in DNA_LABELS.items()]
     scores={a['key']:a['value'] for a in axes}
     style,reason,tier=classify_dna(scores)
-    return {'axes':axes,'style':style,'style_reason':reason,'style_tier':tier,'min_matches':DNA_MIN_MATCHES,'pressure_counts':dict(pressure_counts),'version':2}
+    return {'axes':axes,'style':style,'style_reason':reason,'style_tier':tier,'min_matches':DNA_MIN_MATCHES,'pressure_counts':dict(pressure_counts),'finishing_detail':finishing_detail,'reference':reference,'results_detail':{'matches':len(results),'wins':sum(v==1 for v in results),'draws':sum(v==.5 for v in results),'losses':sum(v==0 for v in results)},'version':3}

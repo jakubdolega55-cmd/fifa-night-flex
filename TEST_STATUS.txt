@@ -1,51 +1,12 @@
-/mnt/data/r38_work/ui.py:395: SyntaxWarning: invalid escape sequence '\s'
-  """,height=iframe_height,scrolling=False)
-PASS achievement_badge_context_r30_smoke.py
-PASS achievement_badge_details_r29_smoke.py
-PASS achievement_badges_r27_smoke.py
-PASS achievement_categories_profile_r31_smoke.py
-PASS audit_regression_smoke.py
-PASS awards_admin_controls_r32_smoke.py
-PASS awards_frequency_fairness_smoke.py
-PASS awards_logic_patch_smoke.py
-PASS awards_season_close_smoke.py
-PASS backup_r36_smoke.py
-PASS big_patch_smoke.py
-PASS club_pool_and_test_reset_smoke.py
-PASS de456_draw_smoke.py
-PASS de9_de10_smoke.py
-PASS de_bye_public_schedule_smoke.py
-PASS de_manual_draw_trigger_smoke.py
-PASS event_parser_r24_smoke.py
-
-Full suite interrupted by environment time limit; 17 PASS before interruption; no full result.
-
-Targeted checks (rerun of API separately successful):
+R39 targeted validation (2026-12-01)
+PASS player_dna_r39_smoke.py
+PASS player_dna_r38_smoke.py (updated intentionally changed scale assertion; style reachability)
+PASS player_ratings_r37_smoke.py (ELO, profile API, shared reference, unaffected advanced statistics, Streamlit render harness)
 PASS player_development_badges_r35_smoke.py
-R35 career (all history / official numbers / DE / pens / KO tied podium / no fake Summary) PASS
-R35 API + badge collection ranking / rarity PASS
-R35 Streamlit chart rendering harness (4 metrics) PASS
-
 PASS player_recent_matches_r33_smoke.py
-player_recent_matches_r33_smoke PASS
-
 PASS summary_stability_r34_smoke.py
-SUMMARY VALIDATION PASS
-PREVIEW / RETRY / COMMIT / UNDO PASS
-ARCHIVE CLEANUP PASS
-
 PASS records_summary_turnaround_r28_smoke.py
-records_summary_turnaround_r28_smoke PASS
-
-PASS player_dna_r38_smoke.py
-R38 DNA scales / missing coverage / pressure outcomes / style priority PASS {'attack': 61, 'finishing': 64, 'defense': 64, 'mentality': 60, 'possession': 60, 'consistency': 86}
-
-PASS player_ratings_r37_smoke.py
-R37 ELO chronology / K / sum-zero / archive deletion / API / DNA / charts PASS
-
-
-Mobile API: 52/52 PASS (separate rerun).
-TS/TSX syntax transpilation: 16/16 PASS (not full typecheck).
-Local team assets: PASS (14 club crests).
-DNA styles: all 17 names and fallback reachable in 25000 seeded synthetic vectors.
-No actual EAS build, production DB, or device testing.
+PASS mobile_api_smoke.py (52/52)
+PASS Python compile: app.py, database.py, player_ratings.py
+PASS syntax transpilation: mobile/src/PlayerRatings.tsx
+No full regression or full TypeScript typecheck, no EAS build/device test, no production Neon data. Synthetic fixtures are not real player measurements.

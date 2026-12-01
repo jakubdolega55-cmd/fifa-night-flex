@@ -2657,7 +2657,12 @@ def render_player_ratings(profile:dict):
     st.pyplot(fig,use_container_width=True);plt.close(fig)
     st.caption("Skala 0–100; minimum 5 wiarygodnych meczów dla danej cechy. Brak danych = —. Posiadanie opisuje styl, nie jakość gry.")
     with st.expander("Jak liczymy Player DNA?"):
-        st.write("Ofensywa: gole (40%), xG (35%), strzały (25%). Skuteczność: wykorzystanie strzałów i gole względem xG (po 50%). Defensywa: stracone gole (45%), xGA (40%), czyste konta (15%). Mentalność: karne, wyrównane mecze, decydujące fazy, odrabianie strat i utrzymanie prowadzenia (dwie ostatnie tylko z pełną kolejnością goli). Regularność: stabilność różnicy bramek (60%) i jakość wyników (40%). Posiadanie: średni udział w grze. Stałe skale, nie ranking względem innych graczy. Style złożone mają pierwszeństwo, potem mocne cechy, a na końcu profil ogólny.")
+        st.write("Ofensywa: gole (40%), xG (35%), strzały (25%). Skuteczność: wykorzystanie strzałów (25%) i gole względem xG (55%) na tle wspólnej średniej FIFA Night oraz gole na mecz (20%). Defensywa: stracone gole (45%), xGA (40%), czyste konta (15%). Mentalność: karne, wyrównane mecze, decydujące fazy, odrabianie strat i utrzymanie prowadzenia (dwie ostatnie tylko z pełną kolejnością goli). Regularność: stabilność różnicy bramek (35%) i jakość oficjalnych wyników (65%). Posiadanie: średni udział w grze. Ofensywa, skuteczność i defensywa mają wspólny punkt odniesienia z minimum 10 pełnych Summary; przy mniejszej próbie stosujemy wartości startowe. Nie wymuszamy rozkładu 0–100. Style złożone mają pierwszeństwo, potem mocne cechy, a na końcu profil ogólny.")
+        fd=dna.get("finishing_detail") or {}
+        if fd:
+            st.caption(f"Skuteczność: {fd['goals']} goli / {fd['shots']} strzałów / {fd['xg']} xG. Wykorzystanie strzałów: {fd['conversion_pct']}% (punkt odniesienia: {fd['reference_conversion_pct']}%). Gole/xG: {fd['goals_per_xg'] if fd['goals_per_xg'] is not None else '—'} (odniesienie: {fd['reference_goals_per_xg']}). Źródło: {'FIFA Night' if fd['reference_source']=='fifa_night' else 'skala startowa'}; {fd['reference_matches']} pełnych meczów.")
+        rd=dna.get("results_detail") or {}
+        if rd.get("matches"):st.caption(f"Regularność: {rd['wins']}W / {rd['draws']}R / {rd['losses']}P w {rd['matches']} oficjalnych meczach.")
         st.dataframe(pd.DataFrame([{"Cecha":a['label'],"Ocena":a['value'],"Mecze":a['matches']} for a in axes]),hide_index=True,use_container_width=True)
 
 
