@@ -55,17 +55,38 @@ assert all(x['value'] is None for x in p['player_dna']['axes'])
 # Deletion/replay is deterministic, no persisted rating state to drift.
 D.delete_archived_tournament('duel');a2=next(r for r in D.elo_ranking() if r['player_id']=='A');assert a2['matches']==2 and a2['elo']>a['elo']
 # Standalone DNA: same-match data, no synthetic zeros, coverage per axis.
-sample={'gf':3,'ga':1,'summary':{'xg_for':2.5,'xg_against':1.0,'shots_for':10,'possession_for':55,'possession_against':45,'fouls_for':2},'cards':(1,0)}
+sample={'gf':3,'ga':1,'summary':{'xg_for':2.5,'xg_against':1.0,'shots_for':10,'possession_for':55,'possession_against':45,'fouls_for':2},'pressure':{'decisive':1}}
 full=player_dna([sample]*5);axes={x['key']:x for x in full['axes']};assert all(x['value'] is not None and 0<=x['value']<=100 and x['matches']==5 for x in axes.values())
-assert axes['possession']['value']==60 and axes['consistency']['value']==100 and full['style']
-partial=player_dna([dict(sample,summary=None,cards=None)]*5);assert partial['style'] is None and all(x['value'] is None for x in partial['axes'] if x['key']!='consistency')
+assert axes['possession']['value']==72 and axes['consistency']['value']==100 and full['style']
+partial=player_dna([dict(sample,summary=None,pressure=None)]*5);assert partial['style'] is None and all(x['value'] is None for x in partial['axes'] if x['key']!='consistency')
 invalid=player_dna([dict(sample,summary=dict(sample['summary'],possession_for=120,xg_for=-2))]*5);assert next(a for a in invalid['axes'] if a['key']=='possession')['value'] is None
 # Add six valid match samples in the DB and verify profile, archive chart, partial coverage.
 event('dna',5);summary={'home':{'expected_goals':2.5,'shots':10,'possession':55,'fouls':2},'away':{'expected_goals':1,'shots':6,'possession':45,'fouls':3},'usable_for_awards':True}
 for i in range(1,7):match('dna',i,'A','B',3,1,'A',summary=summary,stage='FINAL' if i==6 else 'LEAGUE')
 p=D.player_profile('A');assert p['player_dna']['axes'][0]['matches']==6 and p['player_dna']['axes'][0]['value'] is not None
-assert next(a for a in p['player_dna']['axes'] if a['key']=='discipline')['value'] is None
+assert next(a for a in p['player_dna']['axes'] if a['key']=='mentality')['value'] is None
 assert next(r for r in p['tournament_history'] if r['tournament_id']=='dna')['elo'] is not None
+# R38: real database event orientation, own goal credit, incomplete timeline,
+# and actual DE score instead of synthetic bonus. Existing ELO assertions above unchanged.
+event('pressure',6,pids='ABCD')
+for i in range(1,6):
+    match('pressure',i,'B','A',1,2,'A',summary=summary)
+    with D.connect() as c:
+        timeline=[('B','B','normal_goal',0),('B','A','own_goal',0),('A','A','normal_goal',0)]
+        if i==2:timeline=timeline[:2] # incomplete: close still valid, no comeback/hold
+        for order,(actor,credited,etype,synthetic) in enumerate(timeline,1):
+            c.execute(D._sql("INSERT INTO match_events (id,tournament_id,match_no,event_order,event_type,minute,stoppage,minute_label,actor_player_id,credited_player_id,synthetic_de,source_images_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"),(str(uuid.uuid4()),'pressure',i,order,etype,order*10,0,str(order*10),actor,credited,synthetic,'[]','2026-02-01'))
+pa=D.player_profile('A')['player_dna'];pb=D.player_profile('B')['player_dna']
+assert pa['pressure_counts']['comeback']==4 and pa['pressure_counts']['hold_lead']==4,pa
+assert pb['pressure_counts']['comeback']==4,pb
+assert pb['pressure_counts']['hold_lead']==4,pb
+assert pa['axes'][3]['value']>pb['axes'][3]['value'] and pa['style_reason']
+event('de-pressure',7,fmt='double4');match('de-pressure',1,'A','B',1,0,'A',stage='FINAL')
+# Actual 0:0, no penalties: no phantom lead or comeback from the DE bonus.
+prev=pa['pressure_counts'].copy();pa=D.player_profile('A')['player_dna']
+assert pa['pressure_counts']['close']==prev['close']+1 and pa['pressure_counts']['decisive']==prev['decisive']+1
+assert pa['pressure_counts']['hold_lead']==prev['hold_lead']
+
 # Render actual Streamlit radar and ELO plot using a minimal harness (not a browser).
 class UI:
     def __init__(self):self.figure=None;self.session_state={}
