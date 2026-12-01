@@ -2631,6 +2631,35 @@ def render_schedule(t,widget_prefix=""):
 
 
 
+def render_player_ratings(profile:dict):
+    elo=profile.get("elo") or {}
+    if elo:
+        st.markdown("#### ⚡ ELO")
+        a,b,c=st.columns(3)
+        a.metric("Aktualne ELO",round(elo["elo"]),f"{elo['last_delta']:+.1f} po ostatnim meczu")
+        b.metric("Pozycja",f"#{elo['rank']}")
+        c.metric("Najwyższe ELO",round(elo["peak"]))
+    dna=profile.get("player_dna") or {};axes=dna.get("axes") or []
+    if not axes:return
+    st.markdown("#### 🧬 Player DNA")
+    st.markdown(f"**{dna.get('style') or 'Profil w budowie'}**")
+    import matplotlib.pyplot as plt
+    import math
+    fig,ax=plt.subplots(figsize=(5,4),subplot_kw={"projection":"polar"},facecolor="#0b1726",layout="constrained")
+    ax.set_facecolor("#0b1726");ax.set_theta_offset(math.pi/2);ax.set_theta_direction(-1)
+    angles=[2*math.pi*i/len(axes) for i in range(len(axes))]
+    vals=[a.get("value") for a in axes];plot=[float('nan') if v is None else v for v in vals]
+    ax.set_xticks(angles,[f"{a['label']}\n{a['value'] if a['value'] is not None else '—'}" for a in axes]);ax.tick_params(colors="#a8bfd4",labelsize=9)
+    ax.set_ylim(0,100);ax.set_yticks([25,50,75,100]);ax.set_yticklabels([]);ax.grid(color="#30455e",alpha=.8);ax.spines['polar'].set_color('#30455e')
+    ax.plot(angles+[angles[0]],plot+[plot[0]],color="#34d399",marker="o",lw=2)
+    if all(v is not None for v in vals):ax.fill(angles+[angles[0]],plot+[plot[0]],color="#34d399",alpha=.22)
+    st.pyplot(fig,use_container_width=True);plt.close(fig)
+    st.caption("Skala 0–100; minimum 5 wiarygodnych meczów dla danej cechy. Brak danych = —. Regularność oznacza powtarzalność różnicy bramek, nie siłę gracza.")
+    with st.expander("Jak liczymy Player DNA?"):
+        st.write("Ofensywa: gole, xG, strzały. Skuteczność: gole/strzały i gole względem xG. Defensywa: stracone gole, xGA, czyste konta. Dyscyplina: faule i kartki. Posiadanie: średni udział w grze. Regularność: zmienność bilansu bramek. Stałe skale, nie ranking względem innych graczy.")
+        st.dataframe(pd.DataFrame([{"Cecha":a['label'],"Ocena":a['value'],"Mecze":a['matches']} for a in axes]),hide_index=True,use_container_width=True)
+
+
 def render_player_development(profile:dict,pid:str):
     """Compact plot, all-time archived FIFA Night participation, no artificial zeros."""
     import matplotlib.pyplot as plt
@@ -2638,7 +2667,7 @@ def render_player_development(profile:dict,pid:str):
     history=profile.get("tournament_history") or []
     if not history:return
     st.markdown("#### 📈 Rozwój gracza")
-    labels={"Wygrane %":("win_pct",1,"%"),"Gole / mecz":("goals_per_match",2,""),"xG / mecz":("xg_per_match",2,""),"Miejsce":("place",0,".")}
+    labels={"Wygrane %":("win_pct",1,"%"),"Gole / mecz":("goals_per_match",2,""),"xG / mecz":("xg_per_match",2,""),"Miejsce":("place",0,"."),"ELO":("elo",0,"")}
     c1,c2=st.columns([2,1])
     metric=c1.segmented_control("Statystyka",list(labels),default="Wygrane %",key=f"r35_metric_{pid}") or "Wygrane %"
     scope=c2.segmented_control("Zakres",["5","10","Wszystkie"],default="5",key=f"r35_scope_{pid}") or "5"
@@ -2657,10 +2686,12 @@ def render_player_development(profile:dict,pid:str):
         x=list(range(len(rows)));y=[float("nan") if v is None else v for v in values]
         if field=="place":ax.set_ylim(max(2,max(r.get("player_count") or 1 for r in rows),max(valid))+.25,.75);ax.yaxis.set_major_locator(MaxNLocator(integer=True,nbins=5))
         else:
-            ax.set_ylim(0,100 if field=="win_pct" else max(1,max(valid)*1.15))
+            if field=="elo":
+                low=min(valid+[1000]);high=max(valid+[1000]);pad=max(20,(high-low)*.15);ax.set_ylim(low-pad,high+pad)
+            else:ax.set_ylim(0,100 if field=="win_pct" else max(1,max(valid)*1.15))
             if field=="win_pct":ax.yaxis.set_major_formatter(PercentFormatter(100,decimals=0))
         ax.axvspan(i-.18,i+.18,color="#34d399",alpha=.12)
-        if field!="place":ax.fill_between(x,y,0,color="#34d399",alpha=.12)
+        if field!="place":ax.fill_between(x,y,ax.get_ylim()[0],color="#34d399",alpha=.12)
         ax.plot(x,y,color="#34d399",lw=2.4,marker="o",markersize=4,markerfacecolor="#0b1726",markeredgewidth=1.5)
         if values[i] is not None:ax.scatter([i],[values[i]],s=65,color="#34d399",zorder=5,edgecolors="#c6fce4",linewidths=1)
         step=max(1,(len(x)+11)//12);ticks=sorted(set(x[::step]+[i,len(x)-1]));ax.set_xticks(ticks,[f"#{rows[j]['official_no']}" for j in ticks]);ax.set_xlim(-.35,max(.35,len(x)-.65))
@@ -2668,7 +2699,7 @@ def render_player_development(profile:dict,pid:str):
         for sp in ax.spines.values():sp.set_visible(False)
         ax.tick_params(colors="#9bb0c7",length=0,labelsize=9,pad=6)
         st.pyplot(fig,use_container_width=True);plt.close(fig)
-    notes={"place":"1. miejsce na górze. Niedokończone turnieje nie mają miejsca.","xg_per_match":"Tylko wiarygodne Summary; brak danych = przerwa na wykresie.","win_pct":"Wygrane obejmują rozstrzygnięcia po karnych.","goals_per_match":"Gole z gry, bez technicznego +1 w finale DE."}
+    notes={"place":"1. miejsce na górze. Niedokończone turnieje nie mają miejsca.","xg_per_match":"Tylko wiarygodne Summary; brak danych = przerwa na wykresie.","win_pct":"Wygrane obejmują rozstrzygnięcia po karnych.","goals_per_match":"Gole z gry, bez technicznego +1 w finale DE.","elo":"ELO po ostatnim meczu gracza w danym FIFA Night; obejmuje także wcześniejsze oficjalne 1v1."}
     st.caption(notes[field])
     st.markdown("#### 🏆 Historia turniejowa")
     with st.popover(f"Zobacz turnieje ({len(history)})",use_container_width=True):
@@ -2696,14 +2727,22 @@ def render_stats(t=None,readonly:bool=False):
     ms=db.global_milestones();timeline=ms.get("timeline") or []
     tab_teams=tab_misc;tab_scorers=tab_misc
     with tab1:
-        st.caption("Tabela nie zna sentymentów. Liczby pamiętają wszystko — niestety. 😄")
-        leader=stats[0];c1,c2,c3,c4=st.columns(4);c1.metric("🐐 Lider",leader["name"]);c2.metric("🏆 Tytuły",leader["titles"]);tg=max(stats,key=lambda x:x["gf"]);c3.metric("⚽ Król bramek",tg["name"],f"{tg['gf']} goli");tw=max(stats,key=lambda x:x["w"]);c4.metric("🔥 Najwięcej wygranych",tw["name"],f"{tw['w']} W")
-        df=pd.DataFrame([{"#":i+1,"Gracz":s["name"],"Turnieje":s["tournaments"],"1v1":s.get("duels",0),"🏆":s["titles"],"Finały":s["finals"],"M":s["matches"],"W":s["w"],"R":s["d"],"P":s["l"],"Bramki":f'{s["gf"]}:{s["ga"]}',"+/-":s["gd"],"W%":s["win_pct"],"Karne W":s["pen_wins"]} for i,s in enumerate(stats)]);st.dataframe(df,hide_index=True,use_container_width=True)
-        st.markdown("#### 🔥 Aktualna forma — ostatnie 5 oficjalnych meczów")
-        forms=db.recent_forms()
-        if forms:
-            best=forms[0];st.success(f"Najlepsza aktualna forma: **{best['name']} — {' '.join(best['form'])}**")
-            st.dataframe(pd.DataFrame([{"Gracz":x["name"],"Forma":" ".join(x["form"]),"W":x["w"],"R":x["d"],"P":x["l"]} for x in forms]),hide_index=True,use_container_width=True)
+        ranking_mode=st.segmented_control("Ranking",["Klasyczny","⚡ ELO"],default="Klasyczny",key="r37_ranking_mode")
+        if ranking_mode=="⚡ ELO":
+            elo=db.elo_ranking()
+            st.caption("Od pierwszego oficjalnego meczu • start 1000 • K=32, karne K=16 • bez walkowerów i resetu sezonowego.")
+            if elo:
+                st.dataframe(pd.DataFrame([{"#":r["rank"],"Gracz":r["name"],"ELO":round(r["elo"]),"Ostatni mecz":f"{r['last_delta']:+.1f}","Rekord ELO":round(r["peak"]),"Mecze":r["matches"]} for r in elo]),hide_index=True,use_container_width=True)
+            else:st.info("Brak rozegranych oficjalnych meczów.")
+        else:
+            st.caption("Tabela nie zna sentymentów. Liczby pamiętają wszystko — niestety. 😄")
+            leader=stats[0];c1,c2,c3,c4=st.columns(4);c1.metric("🐐 Lider",leader["name"]);c2.metric("🏆 Tytuły",leader["titles"]);tg=max(stats,key=lambda x:x["gf"]);c3.metric("⚽ Król bramek",tg["name"],f"{tg['gf']} goli");tw=max(stats,key=lambda x:x["w"]);c4.metric("🔥 Najwięcej wygranych",tw["name"],f"{tw['w']} W")
+            df=pd.DataFrame([{"#":i+1,"Gracz":s["name"],"Turnieje":s["tournaments"],"1v1":s.get("duels",0),"🏆":s["titles"],"Finały":s["finals"],"M":s["matches"],"W":s["w"],"R":s["d"],"P":s["l"],"Bramki":f'{s["gf"]}:{s["ga"]}',"+/-":s["gd"],"W%":s["win_pct"],"Karne W":s["pen_wins"]} for i,s in enumerate(stats)]);st.dataframe(df,hide_index=True,use_container_width=True)
+            st.markdown("#### 🔥 Aktualna forma — ostatnie 5 oficjalnych meczów")
+            forms=db.recent_forms()
+            if forms:
+                best=forms[0];st.success(f"Najlepsza aktualna forma: **{best['name']} — {' '.join(best['form'])}**")
+                st.dataframe(pd.DataFrame([{"Gracz":x["name"],"Forma":" ".join(x["form"]),"W":x["w"],"R":x["d"],"P":x["l"]} for x in forms]),hide_index=True,use_container_width=True)
     with tab_badges:
         st.markdown("### 🎖️ Ranking odznak")
         st.caption(f"Wszystkie oficjalne rozgrywki • {collection['player_count']} graczy • {collection['badge_total']} odznak")
@@ -2819,6 +2858,7 @@ def render_stats(t=None,readonly:bool=False):
                 a6.metric("Strzały rywala / mecz",f"{advanced['shots_against_per_match']:.1f}" if advanced.get("shots_against_per_match") is not None else "—")
                 a7.metric("Faule / mecz",f"{advanced['fouls_per_match']:.1f}" if advanced.get("fouls_per_match") is not None else "—")
 
+            render_player_ratings(profile)
             render_player_development(profile,str(opts[selected]))
             event_stats=db.player_detailed_event_stats(opts[selected])
             st.markdown("#### 🧾 Dyscyplina, karne i minuty")
@@ -2947,6 +2987,8 @@ def render_stats(t=None,readonly:bool=False):
                     label=f"{x.get('result','—')} • {date} • vs {x.get('opponent','?')} • {x.get('player_score') or x.get('score','—')}"
                     with st.expander(label,expanded=False):
                         st.caption(f"{x.get('event_context') or 'FIFA Night'} • {stage_labels.get(x.get('stage'),x.get('stage') or '—')} • {x.get('team') or '—'} vs {x.get('opponent_team') or '—'}")
+                        rating=x.get("elo") or {}
+                        if rating:st.caption(f"⚡ ELO: {rating['delta']:+.1f} → {round(rating['elo'])} pkt")
                         sm=x.get("summary") or {}
                         if sm:
                             def _fmt(v,d=1):

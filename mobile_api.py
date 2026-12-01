@@ -1955,7 +1955,7 @@ def start_new_tournament(tournament_id: str) -> dict[str, Any]:
 
 @app.get("/api/v1/stats/players")
 def get_player_stats() -> dict[str, Any]:
-    return {"players": db.all_time_stats(), "server_time": utc_now()}
+    return {"players": db.all_time_stats(), "elo_ranking":db.elo_ranking(), "server_time": utc_now()}
 
 
 @app.get("/api/v1/stats/badges")

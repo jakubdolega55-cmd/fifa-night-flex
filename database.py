@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from player_ratings import replay_elo, player_dna
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -5493,6 +5494,11 @@ class Database:
         out.sort(key=lambda x:(x["titles"],x["w"],x["win_pct"],x["gd"]),reverse=True)
         return out
 
+    def elo_ranking(self) -> list[dict]:
+        with self.connect() as conn:
+            matches=self._official_matches_conn(conn)
+        return replay_elo(matches,self._result_for_player)[0]
+
     def player_profile(self, pid: str) -> dict | None:
         """Profil gracza i historia jego oficjalnych meczów."""
         base=next((x for x in self.all_time_stats() if x["player_id"]==pid),None)
@@ -5677,6 +5683,20 @@ class Database:
             row["gf"]+=gf;row["ga"]+=ga
             xg=(hist.get("summary") or {}).get("xg_for")
             if xg is not None and math.isfinite(xg) and xg>=0:row["xg"].append(xg)
+        elo_rows,elo_matches,elo_tournaments=replay_elo(matches,self._result_for_player)
+        elo=next((r for r in elo_rows if r['player_id']==pid),None)
+        dna_samples=[]
+        for m,hist in zip(own,history):
+            hs,ass=self._stats_score_pair(m)
+            gf,ga=(hs,ass) if m.get('home_player_id')==pid else (ass,hs)
+            key=(hist['tournament_id'],hist['match_no'])
+            hist.update({'elo':elo_matches.get((*key,pid))})
+            ev=[e for e in events_by_match.get(key,[]) if not int(e.get('synthetic_de') or 0)]
+            cards=None
+            if ev:
+                own_cards=[e for e in self._events_with_derived_second_yellow_reds(ev) if e.get('actor_player_id')==pid]
+                cards=(sum(e.get('event_type')=='yellow_card' for e in own_cards),sum(e.get('event_type')=='red_card' for e in own_cards))
+            dna_samples.append({'gf':gf,'ga':ga,'summary':hist.get('summary'),'cards':cards})
         career=[]
         for r in official_rows:
             tid0=str(r["id"])
@@ -5687,8 +5707,8 @@ class Database:
                 "player_count":int(r.get("player_count") or 0),"team":team_by_tid[tid0] or "—","place":placements.get(tid0),
                 "matches":n,**{k:row[k] for k in ("w","d","l","gf","ga")},
                 "win_pct":round(100*row["w"]/n,1) if n else None,"goals_per_match":round(row["gf"]/n,2) if n else None,
-                "xg_per_match":round(sum(row["xg"])/len(row["xg"]),2) if row["xg"] else None})
-        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1]}
+                "xg_per_match":round(sum(row["xg"])/len(row["xg"]),2) if row["xg"] else None,"elo":elo_tournaments.get((tid0,pid))})
+        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1],"elo":elo,"player_dna":player_dna(dna_samples)}
 
 
     def player_award_wins(self, player_id: str) -> list[dict]:

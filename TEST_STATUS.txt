@@ -1,5 +1,4 @@
-R36 / Android V16 — regression 2026-11-30
-/mnt/data/r36/FIFA-NIGHT-1.1.3-V15-R35-HANDOFF-2026-11-30/ui.py:395: SyntaxWarning: invalid escape sequence '\s'
+/mnt/data/r37_work/ui.py:395: SyntaxWarning: invalid escape sequence '\s'
   """,height=iframe_height,scrolling=False)
 PASS achievement_badge_context_r30_smoke.py
 PASS achievement_badge_details_r29_smoke.py
@@ -54,8 +53,21 @@ PASS national_mode_fc27_smoke.py
 PASS next_match_projection_smoke.py
 PASS penalty_miss_icon_prompt_smoke.py
 PASS player_development_badges_r35_smoke.py
+PASS player_ratings_r37_smoke.py
 PASS player_recent_matches_r33_smoke.py
-PASS public_schedule_next_invariant_smoke.py
+FAIL public_schedule_next_invariant_smoke.py
+Traceback (most recent call last):
+  File "/mnt/data/r37_work/tests/public_schedule_next_invariant_smoke.py", line 60, in <module>
+    if __name__=='__main__':main()
+                            ~~~~^^
+  File "/mnt/data/r37_work/tests/public_schedule_next_invariant_smoke.py", line 58, in main
+    for args in ((6,'groups6'),(8,'swiss8'),(9,'double9'),(10,'double10')):run(*args)
+                                                                           ~~~^^^^^^^
+  File "/mnt/data/r37_work/tests/public_schedule_next_invariant_smoke.py", line 36, in run
+    ms=b['matches'];extra=b['meta']['extra'];cur=db.current_match_from(ms,extra);assert cur,(fmt,'missing current')
+                                                                                        ^^^
+AssertionError: ('groups6', 'missing current')
+
 PASS records_summary_turnaround_r28_smoke.py
 PASS second_yellow_red_counters_smoke.py
 PASS smart_scheduler_smoke.py
@@ -74,11 +86,7 @@ PASS versioning_alias_smoke.py
 PASS visible_draw_policy_smoke.py
 PASS visible_tiebreak_draw_smoke.py
 PASS wheel_shrink_smoke.py
-TOTAL 73 PASS 73 FAIL 0
+TOTAL 74 PASS 73 FAIL 1
 
-Python compile PASS
-15 TS/TSX transpiled, 0 errors (not full typecheck)
-Local team assets: PASS 14/14
-Mobile API smoke PASS (52/52 cases in existing test)
-Backup SQLite round trip PASS; PostgreSQL/Neon restore untested.
-No real Streamlit, psycopg, node_modules, EAS build or physical test; CI not run remotely.
+R36 baseline recheck of public_schedule_next_invariant_smoke: 1/3 PASS, 2/3 FAIL (groups6 missing current). R37 recheck: 0/3 PASS, 3/3 FAIL (same assertion). Existing intermittent baseline issue; scheduler unchanged.
+R37 targeted smoke after final UI edits: PASS. TS/TSX syntax transpilation (16 files): PASS; not full TypeScript typecheck. No real Neon, EAS or physical device test.
