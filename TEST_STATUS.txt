@@ -1,12 +1,16 @@
-R39 targeted validation (2026-12-01)
-PASS player_dna_r39_smoke.py
-PASS player_dna_r38_smoke.py (updated intentionally changed scale assertion; style reachability)
-PASS player_ratings_r37_smoke.py (ELO, profile API, shared reference, unaffected advanced statistics, Streamlit render harness)
+R40 targeted validation (2026-12-01)
+PASS player_dna_r38_smoke.py (style reachability and fallback name updated)
+PASS player_dna_r39_smoke.py (fallback name updated)
+PASS player_dna_r40_smoke.py (5 R39 screenshot vectors, negative styles, UI captions)
+PASS player_ratings_r37_smoke.py
 PASS player_development_badges_r35_smoke.py
 PASS player_recent_matches_r33_smoke.py
-PASS summary_stability_r34_smoke.py
-PASS records_summary_turnaround_r28_smoke.py
+PASS awards_admin_controls_r32_smoke.py
+PASS mobile_awards_season_smoke.py
+PASS gala_cinematic_intros_smoke.py
+PASS gala_tv_payload_smoke.py
+PASS streamlit_auto_tournament_compact_tv_smoke.py
 PASS mobile_api_smoke.py (52/52)
-PASS Python compile: app.py, database.py, player_ratings.py
-PASS syntax transpilation: mobile/src/PlayerRatings.tsx
-No full regression or full TypeScript typecheck, no EAS build/device test, no production Neon data. Synthetic fixtures are not real player measurements.
+PASS Python compile: app.py, ui.py, player_ratings.py (existing ui.py escape warning)
+PASS TSX syntax transpilation: App, PlayerRatings, AwardsScreen, FifaScreen, StatsScreen
+No full regression, full TypeScript typecheck, EAS build, device or production DB test.

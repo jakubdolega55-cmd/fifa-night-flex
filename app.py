@@ -1244,7 +1244,7 @@ def _match_stake_card(fmt:str,m:dict) -> str:
         bg="linear-gradient(135deg,#45151a 0%,#211014 52%,#101827 100%)"; border="#e0525d"; glow="rgba(224,82,93,.30)"; accent="#ff8b94"
     elif fmt in DE_FORMATS and stage=="WB_FINAL":
         kicker="FINAŁ WINNERS"; icon="🎯"; title="GRA O WIELKI FINAŁ"
-        subtitle="Zwycięzca melduje się w Wielkim Finale • przegrany dostaje ostatnią szansę w Losers."
+        subtitle="Zwycięzca awansuje do Wielkiego Finału • przegrany trafia do Losers."
         bg="linear-gradient(135deg,#231447 0%,#171326 52%,#101827 100%)"; border="#8c6ee8"; glow="rgba(140,110,232,.30)"; accent="#c7b7ff"
     elif fmt in DE_FORMATS and stage=="WB":
         kicker="WINNERS BRACKET"; icon="🔁"; title="UTRZYMAJ SIĘ NA GÓRZE"
@@ -1260,13 +1260,13 @@ def _match_stake_card(fmt:str,m:dict) -> str:
         bg="linear-gradient(135deg,#4a2410 0%,#25160e 52%,#101827 100%)"; border="#df7b36"; glow="rgba(223,123,54,.30)"; accent="#ffb06f"
     elif stage=="GROUP":
         kicker=f"GRUPA {m.get('group_name') or ''}".strip(); icon="📊"; title="WALKA O PUNKTY"
-        subtitle="Każdy wynik buduje układ tabeli i drogę do fazy pucharowej."
+        subtitle="Faza grupowa."
     elif stage=="LEAGUE":
         kicker="FAZA LIGOWA"; icon="📊"; title="WALKA O PUNKTY"
-        subtitle="Każdy wynik zmienia tabelę i pozycję przed decydującą fazą turnieju."
+        subtitle="Faza ligowa."
     elif stage=="DUEL":
         kicker="OFICJALNY 1 VS 1"; icon="⚔️"; title="TYLKO JEDEN ZWYCIĘZCA"
-        subtitle="Zwycięzca zapisuje oficjalny pojedynek na swoje konto."
+        subtitle="Oficjalny mecz 1 vs 1."
 
     if not subtitle:
         return ""
@@ -1336,33 +1336,6 @@ def _scorer_side_form(tid,m,side,team_name,player_name):
     return {"team":team_name,"items":list(merged.values())}
 
 
-
-MATCH_BANTER = [
-    "Dwa pady, jedna prawda. Boisko zaraz zweryfikuje.",
-    "Forma formą — jeden mecz potrafi wywrócić cały wieczór.",
-    "Tu nie ma VAR-u. Jest za to pamięć bazy.",
-    "Kto przegrywa, ten pierwszy sprawdza, z kim gra dalej.",
-    "Statystyki patrzą. Presja zupełnie przypadkowa.",
-    "Spokojnie, to tylko mecz. Chyba że to finał.",
-    "Każdy ma plan, dopóki nie straci gola w trzeciej minucie.",
-    "Taktyka jest prosta: strzelić więcej niż rywal. Reszta to szczegóły.",
-    "Pady naładowane. Wymówki też?",
-    "Mecz jeszcze się nie zaczął, a narracja już gotowa.",
-    "Kto pierwszy powie „lag”, ten automatycznie trafia pod obserwację.",
-    "Jedna bramka i nagle każdy zna się na zarządzaniu wynikiem.",
-    "Oby forma była lepsza niż pamięć o ostatniej porażce.",
-    "Powtórki można skipować. Wyniku już nie.",
-]
-
-def match_banter(m:dict) -> str:
-    no=max(1,int((m or {}).get("match_no") or 1))
-    return MATCH_BANTER[(no-1)%len(MATCH_BANTER)]
-
-def render_match_banter(m:dict) -> None:
-    st.markdown(
-        f"<div style='text-align:center;color:#94a3b8;font-style:italic;font-size:.93rem;margin:-.15rem 0 .75rem'>💬 {esc(match_banter(m))}</div>",
-        unsafe_allow_html=True,
-    )
 
 def _form_badges_html(values):
     recent=list(values or [])[-5:]
@@ -2034,10 +2007,8 @@ def render_special_event(tid:str, b:dict) -> bool:
         if swiss_draw:
             rnd=(str(state.get("kind") or "").rsplit("_",1)[-1] or "?")
             st.markdown(f"### 🇨🇭 Pary — runda {rnd}")
-            st.caption("Pary następnej rundy zostają na ekranie, dopóki ktoś ich nie klepnie. Nic nie ucieknie bokiem.")
         else:
             st.markdown("### 🎲 Losowanie w trakcie turnieju" if random_draw else "### ✅ Pary ustalone")
-            st.caption("Tu faktycznie losujemy. Żadnego udawania." if random_draw else "Tu nie ma co losować — zasady dały jeden układ. Pokazujemy go i czekamy na klepnięcie.")
         # Use the same cinematic pair-draw renderer on the controller that the TV
         # already uses.  Previously the controller fell back to raw markdown lines
         # ("A vs B" + a green BYE box), which made genuine DE/Swiss draws look
@@ -2167,7 +2138,6 @@ def live(tid:str):
     if fmt in DE_FORMATS and cur.get("stage")=="FINAL":
         st.markdown(f"<div class='winner' style='padding:18px;margin:10px 0 16px'><div class='match-no'>🏆 BONUS WINNERS BRACKET</div><div class='player-big' style='font-size:2rem'>{esc(cur['home_name'])} zaczyna finał 1:0</div><div class='team-small'>Jeden finał. Bez resetu. Bonusowy gol nie ma strzelca.</div></div>",unsafe_allow_html=True)
     st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;gap:16px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px">{team_visual_html(cur.get("home_team"),64)}<div class="player-big">{esc(cur["home_name"])}</div><div class="team-small">{esc(cur["home_team"])}</div></div><div style="font-size:1.5rem;font-weight:900;color:#94a3b8">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px">{team_visual_html(cur.get("away_team"),64)}<div class="player-big">{esc(cur["away_name"])}</div><div class="team-small">{esc(cur["away_team"])}</div></div></div></div>',unsafe_allow_html=True)
-    render_match_banter(cur)
     render_match_absences(cur,absence_targets)
     render_match_context(cur)
     if fmt in ("league3_final","league4_final","league5_final") and cur.get("stage")=="LEAGUE":
@@ -2183,13 +2153,13 @@ def live(tid:str):
     defer_check=db.can_defer_match(tid,int(cur["match_no"]))
     if defer_check.get("allowed"):
         nxt_label=f"{defer_check.get('next_home','?')} vs {defer_check.get('next_away','?')}"
-        st.caption(f"🕒 Nie możecie teraz zagrać? Ten mecz można przesunąć na później. Teraz wskoczy **{nxt_label}**.")
+        st.caption(f"🕒 Po przesunięciu meczu: **{nxt_label}**.")
         if st.button("🕒 PRZESUŃ MECZ NA PÓŹNIEJ",use_container_width=True,key=f"defer_{tid}_{cur['match_no']}"):
             try:
                 db.defer_match(tid,int(cur["match_no"]));rf()
             except ValueError as e:st.error(str(e))
     with st.expander("🏳️ Poddaj mecz"):
-        st.caption("Ktoś musi spadać albo ma już dość? Poddanie daje turniejowe 3:0. Poza tym turniejem ten mecz statystycznie nie istnieje.")
+        st.caption("Walkower 3:0 liczy się tylko w tym turnieju.")
         options=[str(cur.get("home_player_id") or ""),str(cur.get("away_player_id") or "")]
         names={str(cur.get("home_player_id") or ""):str(cur.get("home_name") or "?"),str(cur.get("away_player_id") or ""):str(cur.get("away_name") or "?")}
         with st.form(f"forfeit_{tid}_{cur['match_no']}"):
@@ -2597,7 +2567,7 @@ def render_schedule(t,widget_prefix=""):
     nxt=None if abandoned or cur_no is None else db.visible_next_match_from(b["matches"],cur_no,extra)
     next_no=int(nxt.get("match_no") or 0) if nxt else None
     if cur_no is not None:
-        st.caption("Kolejka układa się na bieżąco. Gotowi grają, reszta czeka aż drabinka przestanie kombinować.")
+        st.caption("Kolejność meczów aktualizowana na bieżąco.")
     milestone_by_match={}
     if not int(t.get("is_test") or 0):
         for x in db.milestones_in_tournament(t["id"]):
@@ -2643,7 +2613,6 @@ def render_player_ratings(profile:dict):
     if not axes:return
     st.markdown("#### 🧬 Player DNA")
     st.markdown(f"**{dna.get('style') or 'Profil w budowie'}**")
-    if dna.get("style_reason"):st.caption(dna["style_reason"])
     import matplotlib.pyplot as plt
     import math
     fig,ax=plt.subplots(figsize=(5,4),subplot_kw={"projection":"polar"},facecolor="#0b1726",layout="constrained")
@@ -2655,8 +2624,8 @@ def render_player_ratings(profile:dict):
     ax.plot(angles+[angles[0]],plot+[plot[0]],color="#34d399",marker="o",lw=2)
     if all(v is not None for v in vals):ax.fill(angles+[angles[0]],plot+[plot[0]],color="#34d399",alpha=.22)
     st.pyplot(fig,use_container_width=True);plt.close(fig)
-    st.caption("Skala 0–100; minimum 5 wiarygodnych meczów dla danej cechy. Brak danych = —. Posiadanie opisuje styl, nie jakość gry.")
     with st.expander("Jak liczymy Player DNA?"):
+        st.caption("Skala 0–100; minimum 5 meczów dla danej cechy. Brak danych = —. Posiadanie opisuje styl, nie jakość gry.")
         st.write("Ofensywa: gole (40%), xG (35%), strzały (25%). Skuteczność: wykorzystanie strzałów (25%) i gole względem xG (55%) na tle wspólnej średniej FIFA Night oraz gole na mecz (20%). Defensywa: stracone gole (45%), xGA (40%), czyste konta (15%). Mentalność: karne, wyrównane mecze, decydujące fazy, odrabianie strat i utrzymanie prowadzenia (dwie ostatnie tylko z pełną kolejnością goli). Regularność: stabilność różnicy bramek (35%) i jakość oficjalnych wyników (65%). Posiadanie: średni udział w grze. Ofensywa, skuteczność i defensywa mają wspólny punkt odniesienia z minimum 10 pełnych Summary; przy mniejszej próbie stosujemy wartości startowe. Nie wymuszamy rozkładu 0–100. Style złożone mają pierwszeństwo, potem mocne cechy, a na końcu profil ogólny.")
         fd=dna.get("finishing_detail") or {}
         if fd:
@@ -2741,7 +2710,6 @@ def render_stats(t=None,readonly:bool=False):
                 st.dataframe(pd.DataFrame([{"#":r["rank"],"Gracz":r["name"],"ELO":round(r["elo"]),"Ostatni mecz":f"{r['last_delta']:+.1f}","Rekord ELO":round(r["peak"]),"Mecze":r["matches"]} for r in elo]),hide_index=True,use_container_width=True)
             else:st.info("Brak rozegranych oficjalnych meczów.")
         else:
-            st.caption("Tabela nie zna sentymentów. Liczby pamiętają wszystko — niestety. 😄")
             leader=stats[0];c1,c2,c3,c4=st.columns(4);c1.metric("🐐 Lider",leader["name"]);c2.metric("🏆 Tytuły",leader["titles"]);tg=max(stats,key=lambda x:x["gf"]);c3.metric("⚽ Król bramek",tg["name"],f"{tg['gf']} goli");tw=max(stats,key=lambda x:x["w"]);c4.metric("🔥 Najwięcej wygranych",tw["name"],f"{tw['w']} W")
             df=pd.DataFrame([{"#":i+1,"Gracz":s["name"],"Turnieje":s["tournaments"],"1v1":s.get("duels",0),"🏆":s["titles"],"Finały":s["finals"],"M":s["matches"],"W":s["w"],"R":s["d"],"P":s["l"],"Bramki":f'{s["gf"]}:{s["ga"]}',"+/-":s["gd"],"W%":s["win_pct"],"Karne W":s["pen_wins"]} for i,s in enumerate(stats)]);st.dataframe(df,hide_index=True,use_container_width=True)
             st.markdown("#### 🔥 Aktualna forma — ostatnie 5 oficjalnych meczów")
@@ -2763,7 +2731,6 @@ def render_stats(t=None,readonly:bool=False):
         if not r:st.info("Za mało danych do rekordów.")
         else:
             st.markdown("### 🏛️ Hall of Fame")
-            st.caption("Tu nic nie ginie. Nawet rzeczy, o których ktoś bardzo chciałby zapomnieć. 😄")
             c1,c2,c3=st.columns(3)
             c1.metric("👑 Najwięcej tytułów",r["most_titles"]["name"],r["most_titles"]["titles"])
             c2.metric("🔥 Seria zwycięstw",r["win_streak"]["name"],r["win_streak"]["value"])
@@ -2815,7 +2782,6 @@ def render_stats(t=None,readonly:bool=False):
                 st.dataframe(pd.DataFrame(detailed_rows),hide_index=True,use_container_width=True)
     with tab_teams:
         st.markdown("### 👥 Drużyny")
-        st.caption("Kluby też mają swoją historię. Niektóre chętniej by ją wymazały. 😄")
         team_stats=db.team_stats()
         if not team_stats:st.info("Brak danych o drużynach z oficjalnych turniejów.")
         else:
@@ -3014,7 +2980,6 @@ def render_stats(t=None,readonly:bool=False):
     with tab_scorers:
         st.divider()
         st.markdown("### ⚽ Strzelcy")
-        st.caption("Zbiorcze statystyki strzelców ze wszystkich oficjalnych rozgrywek.")
         scorers=db.scorer_stats()
         if not scorers:st.info("Brak zapisanych strzelców w oficjalnych turniejach.")
         else:
@@ -3052,7 +3017,6 @@ def render_stats(t=None,readonly:bool=False):
         st.caption("Każdy uczestnik oznaczony „Gra za kasę” wpłaca stawkę. W 1v1 mecz jest płatny tylko wtedy, gdy obaj grają za kasę. W turniejach niewypłacony jackpot przechodzi do następnego płatnego oficjalnego turnieju.")
 
         st.markdown("#### 📈 Ranking finansowy")
-        st.caption("Excel też potrafi boleć. 💸")
         finance=db.financial_ranking()
         if finance:
             best=finance[0]
@@ -3223,7 +3187,6 @@ def render_stats(t=None,readonly:bool=False):
 
 def render_global_milestones(readonly:bool=False):
     st.markdown("### 🏛️ Kamienie milowe FIFA Night")
-    st.caption("Jubileusze całej historii FIFA Night: mecze, gole, zwycięstwa, turnieje, karne, czyste konta, hat-tricki i pierwsze historyczne wydarzenia.")
     ms=db.global_milestones()
     nxt=ms.get("next") or []
     if nxt:
@@ -3257,25 +3220,6 @@ def render_global_milestones(readonly:bool=False):
         st.caption("Jeśli w historycznym meczu nie da się ustalić kolejności bramek automatycznie, organizator może wskazać autora jubileuszowego gola.")
         render_pending_goal_milestones(compact=False)
 
-AWARD_QUIPS={
-    "player_year":"Tu wymówki kończą się na wejściu.",
-    "offensive":"Obrona rywala miała inne plany.",
-    "defense":"Parking autobusu, tylko skuteczny.",
-    "clutch":"Tu zaczyna się futbol bez drugiej szansy.",
-    "comeback_king":"Najpierw problem, potem kino.",
-    "late_king":"90. minuta to sugestia, nie koniec meczu.",
-    "sharpest":"Sędzia też prowadzi statystyki.",
-    "fair_play":"Da się grać bez kolekcjonowania kartek.",
-    "spectacle":"Spokojne 1:0? Nie tutaj.",
-    "finance":"Excel też potrafi boleć.",
-    "match_year":"Ten mecz jeszcze długo będzie wracał przy stole.",
-    "nerve_king":"U niego spokojnie jest dopiero po ostatnim gwizdku.",
-    "clinical":"Jedna sytuacja czasem wystarcza bardziej niż pięć.",
-    "possession_king":"Piłka lubi być przy jego nodze.",
-    "dominator":"Wynik wynikiem, ale przebieg meczu też ma pamięć.",
-    "match_thief":"Statystyki mówią jedno. Tablica wyników drugie.",
-}
-
 def award_owner_name(category_key, candidate_id=None, candidate_name=None):
     """Return the FIFA Night player who owns a single-player physical Award.
 
@@ -3299,9 +3243,9 @@ def render_awards(readonly:bool=False):
         render_global_milestones(readonly=readonly)
         return
     if section=="🏆 Awards":
-        st.info("🏅 TOP 5 układają wyniki. 🏆 Laureata wybiera organizator. VAR-u, komisji odwoławczej i protestów po ceremonii nie przewidziano 😎 Kandydaci zmieniają się razem z sezonem.")
+        st.info("TOP 5 według wyników. Laureatów wybiera organizator.")
     else:
-        st.info("🎯 Tu zbieramy dodatkowe klasyfikacje sezonu — bez statuetek i bez napinki. Pokazują różne style gry, specjalności i nietypowe cechy zawodników.")
+        st.info("Klasyfikacje sezonu bez statuetek.")
     year=datetime.now().year
     season_info=db.current_awards_season();season_no=int(season_info.get("season_no") or 1);scope_key=f"{year}_s{season_no}"
     started_label=fmt_history_datetime(season_info.get("started_at")) if season_info.get("started_at") else "—"
@@ -3341,13 +3285,11 @@ def render_awards(readonly:bool=False):
             with cols[idx % 2]:
                 st.markdown(f"#### {cat['title']}")
                 st.caption(cat.get("description") or "")
-                if AWARD_QUIPS.get(str(cat.get("key") or "")):
-                    st.caption(f"💬 {AWARD_QUIPS[str(cat.get('key'))]}")
                 candidates=cat.get("candidates") or []
                 if candidates:
                     st.dataframe(pd.DataFrame([{"#":i,"Gracz":x.get("name"),"Wynik":x.get("reason") or "—"} for i,x in enumerate(candidates[:5],1)]),hide_index=True,use_container_width=True)
                 else:
-                    st.caption("Jeszcze za mało grania. Statystyka nie będzie wróżyć z fusów.")
+                    st.caption("Za mało danych.")
         return
 
     # W zwykłym widoku AWARDS pokazujemy dokładnie tę samą kolejność kategorii,
@@ -3369,11 +3311,9 @@ def render_awards(readonly:bool=False):
             if cat.get("engraving"):
                 st.markdown(f"**🏷️ GRAWER:** `{cat['engraving']}`")
             st.caption(cat.get("description") or "")
-            if AWARD_QUIPS.get(str(cat.get("key") or "")):
-                st.caption(f"💬 {AWARD_QUIPS[str(cat.get('key'))]}")
             if selected_note: st.markdown(selected_note)
             if not candidates:
-                st.info("Jeszcze za mało materiału. Trzeba pograć, a nie czarować tabelkę.")
+                st.info("Za mało danych.")
             elif cat.get("key")=="debut":
                 def debut_table_rows(items):
                     return [{
@@ -3461,7 +3401,7 @@ def render_awards(readonly:bool=False):
         st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
 
     st.divider();st.markdown("### 🔐 Organizator — wybór laureatów")
-    st.caption("Wybierasz laureata z czołówki. Liczba już przyznanych nagród to tylko podpowiedź — nikt tu nie zabiera pucharu za nadmiar szczęścia.")
+    st.caption("Wybierz laureata spośród kandydatów.")
     secret_ready=bool(admin_password())
     if readonly:
         st.info("📺 Tryb podglądu — kandydaci i wybrani laureaci są widoczni, ale wyboru dokonuje się na urządzeniu ze sterowaniem.")
@@ -3517,9 +3457,8 @@ def render_awards(readonly:bool=False):
             assigned_trophies=sum(counts.values())
             st.caption(f"Łącznie przypisanych statuetek: **{assigned_trophies} / {PHYSICAL_TROPHY_COUNT}**. Rywalizacja Sezonu, Drużyna Sezonu i Supersnajper Sezonu pozostają pełnoprawnymi kategoriami Gali, ale nie zwiększają tego licznika.")
         else:
-            st.caption("🎁 Nikt nie ma jeszcze wybranej nagrody — zaczynamy od najważniejszych kategorii.")
+            st.caption("Nie wybrano jeszcze laureatów.")
 
-        st.caption("Najpierw grube nagrody, potem reszta. Przy każdym kandydacie widać już jego staty i ile pucharów zgarnął — dalej decyduje człowiek, nie święta tabelka.")
 
         award_priority_groups=AWARD_PRIORITY_GROUPS
         cat_by_key={str(c.get("key")):c for c in award_cats}
@@ -3883,7 +3822,7 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
         if fmt!="duel1v1":
             runner=summary.get("runner_up") or "—"
             c1,c2=st.columns(2);c1.success(f"🏆 **{champ}**");c2.info(f"🥈 **{runner}**")
-        st.caption("TV samo się odświeża. Turniej odpala telefon ze sterowaniem — telewizor ma tylko wyglądać mądrze.")
+        st.caption("TV odświeża się automatycznie. Sterowanie z telefonu.")
         return
     if str(t.get("phase") or "") in SETUP_PHASES:
         render_synced_setup_tv(tid,MOBILE_API_PUBLIC_URL,compact=True)
@@ -3961,7 +3900,7 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
 
     if not cur:
         st.markdown("### ⏳ Czekamy na kolejny mecz")
-        st.caption("Para wskoczy, gdy poprzedni etap wreszcie się rozstrzygnie.")
+        st.caption("Para zostanie ustalona po poprzednim etapie.")
         return
     st.markdown(f"<div style='text-align:center;font-weight:900;color:#22c55e;letter-spacing:.08em;margin-bottom:.35rem'>▶️ TERAZ</div>",unsafe_allow_html=True)
     if not int(t.get("is_test") or 0):
@@ -3972,7 +3911,6 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
     stake_card=_match_stake_card(fmt,cur)
     if stake_card:st.markdown(stake_card,unsafe_allow_html=True)
     st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;gap:20px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("home_team"),112)}<div class="player-big">{esc(cur["home_name"])}</div><div class="team-small">{esc(cur["home_team"])}</div></div><div style="font-size:1.7rem;font-weight:900;color:#94a3b8">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("away_team"),112)}<div class="player-big">{esc(cur["away_name"])}</div><div class="team-small">{esc(cur["away_team"])}</div></div></div></div>',unsafe_allow_html=True)
-    render_match_banter(cur)
     render_live_form(db.match_context(cur["home_player_id"],cur["away_player_id"]),cur)
     render_match_absences(cur,absence_targets,compact=True)
     # NEXT and the public M1/M2 timetable use the same iterative scheduler projection.
@@ -3989,7 +3927,7 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
             st.caption(f"Potem: {tail[0].get('home_name')} vs {tail[0].get('away_name')}")
             render_match_absences(tail[0],absence_targets,compact=True)
     else:
-        st.caption("Kolejny mecz zostanie ustalony po tym spotkaniu.")
+        st.caption("Kolejny mecz po zakończeniu spotkania.")
     scorers=db.tournament_live_scorers(tid,3)
     if scorers:
         st.markdown("#### ⚽ Strzelcy tego FIFA Night")

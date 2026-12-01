@@ -92,6 +92,7 @@ DNA_STYLE_TIERS = (
         ('Kompletny zawodnik', [('attack','>=',70),('defense','>=',70),('mentality','>=',65),('consistency','>=',65),('finishing','>=',60)]),
         ('Ofensywny dominator', [('attack','>=',80),('possession','>=',75),('finishing','>=',65)]),
         ('Mistrz kontrataku', [('possession','<=',43),('attack','>=',70),('finishing','>=',78)]),
+        ('Pragmatyk bez piłki', [('possession','<=',48),('attack','>=',62),('defense','>=',65),('finishing','>=',50)]),
         ('Skuteczny bez piłki', [('possession','<=',48),('finishing','>=',72),('attack','>=',48),('attack','<=',69)]),
         ('Twierdza nie do zdobycia', [('defense','>=',82),('mentality','>=',70)]),
         ('Mentalny wojownik', [('mentality','>=',82),('consistency','>=',65),('mentality-consistency','>=',8)]),
@@ -102,6 +103,11 @@ DNA_STYLE_TIERS = (
         ('Nieprzewidywalny rywal', [('consistency','<=',43),('attack','>=',68)]),
         ('Kontrola bez zagrożenia', [('possession','>=',60),('attack','<=',48)]),
         ('Oszczędny finalizator', [('attack','>=',45),('attack','<=',55),('finishing','>=',80),('defense','>=',60)]),
+        ('Bezradny pod presją', [('attack','<=',42),('defense','<=',52),('mentality','<=',40),('consistency','<=',40)]),
+        ('Bezzębny atak', [('attack','<=',40),('finishing','<=',50),('defense','>=',58)]),
+        ('Dziurawa obrona', [('defense','<=',38),('attack','>=',45),('attack-defense','>=',15)]),
+        ('Pęka pod presją', [('mentality','<=',40),('consistency','>=',50),('consistency-mentality','>=',20)]),
+        ('Nieskuteczny finalizator', [('finishing','<=',40),('attack','>=',45),('attack','<=',69)]),
         ('Poszukujący rytmu', [('attack','<=',45),('defense','<=',55),('consistency','<=',50)]),
     ),
     (
@@ -128,6 +134,7 @@ def classify_dna(scores):
     def evidence(conditions):
         keys=list(dict.fromkeys(k for key,_,_ in conditions for k in key.split('-')))
         return 'Wyróżniające cechy: '+', '.join(f'{DNA_LABELS[k].lower()} {scores[k]}/100' for k in keys)+'.'
+    # A specific weak profile must not be hidden by its broader parent.
     for tier,rules in enumerate(DNA_STYLE_TIERS,1):
         # A genuinely balanced profile is more descriptive than one generic
         # strength. Specific combinations still take priority.
@@ -138,12 +145,14 @@ def classify_dna(scores):
             margins=[surplus(c) for c in conditions]
             if min(margins)>=0:eligible.append((mean(min(v,25) for v in margins),-order,name,conditions))
         if eligible:
+            if any(v[2]=='Bezradny pod presją' for v in eligible):
+                eligible=[v for v in eligible if v[2]!='Poszukujący rytmu']
             _,_,name,conditions=max(eligible,key=lambda v:(v[0],v[1]))
             reason=evidence(conditions)
             if name=='Mistrz kontrataku':reason+=' To profil wyników bez piłki, nie pomiar samych kontrataków.'
             return name,reason,tier
     strongest=sorted(DNA_LABELS,key=lambda k:-scores[k])[:2]
-    return 'Styl w trakcie kształtowania','Najwyższe oceny: '+', '.join(f'{DNA_LABELS[k].lower()} {scores[k]}/100' for k in strongest)+'. Brak wyraźnego stylu według progów.',3
+    return 'Styl mieszany','Najwyższe oceny: '+', '.join(f'{DNA_LABELS[k].lower()} {scores[k]}/100' for k in strongest)+'. Brak wyraźnego stylu według progów.',3
 
 
 def _finishing_sample(gf, q):

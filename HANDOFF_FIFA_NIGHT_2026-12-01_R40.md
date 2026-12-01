@@ -1,0 +1,2 @@
+# Handoff FIFA NIGHT FLEX — R40 / V16
+Current release candidate: 1.1.3, Android 16. Apply R39 -> R40 patch to repository; redeploy API and PWA/Streamlit, build APK only from updated Windows bundle. See CHECKPOINT_2026-12-01_UI_CLEANUP_DNA_STYLES_R40.md. Numerical DNA scoring remains R39; styles and UI cleanup only. Production database unchanged. Do not add H2H, Hall of Fame, draft, Wrapped or alerts; do not change game logic without explicit request. See previous R39 handoff for shared reference, R37 for ELO and R36 for release and backup instructions.
