@@ -38,13 +38,13 @@ assert style(90,90,70,65,90,60)[0]=='Ofensywny dominator'
 assert style(80,90,55,60,35,65)[0]=='Mistrz kontrataku'
 assert style(60,85,60,60,60,60)[0]=='Kliniczny egzekutor'
 assert style(60,61,60,62,60,60)[0]=='Zrównoważony taktyk'
-assert style(26,52,25,60,49,57)[0]=='Styl w trakcie kształtowania'
+assert style(26,52,25,60,49,57)[0]=='Styl mieszany'
 assert style(70,80,60,None,60,60)[0] is None
 # Each declared style must be reachable despite overlap and priority. A seeded
 # sample of score vectors verifies the actual decision hierarchy, not real player data.
 import random
 rng=random.Random(38)
 seen={classify_dna(dict(zip(DNA_LABELS,[rng.randrange(20,101) for _ in DNA_LABELS])))[0] for _ in range(25000)}
-assert {r[0] for tier in DNA_STYLE_TIERS for r in tier}|{'Zrównoważony taktyk','Styl w trakcie kształtowania'} <= seen
+assert {r[0] for tier in DNA_STYLE_TIERS for r in tier}|{'Zrównoważony taktyk','Styl mieszany'} <= seen
 assert all(0<=v<=100 for v in base.values())
 print('R38 DNA scales / missing coverage / pressure outcomes / style priority PASS',base)

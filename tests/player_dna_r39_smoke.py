@@ -24,7 +24,7 @@ assert player_dna([match(1,4,1,3.2,4,45,'L')]*4,ref)['style'] is None
 # Old screenshot vectors: test naming in isolation; not a replay of actual players.
 old=[(71,86,72,69,70,67),(59,89,64,60,45,65),(55,91,59,64,59,61),(41,83,62,56,63,53),(33,75,47,38,58,50)]
 names=[classify_dna(dict(zip(DNA_LABELS,v)))[0] for v in old]
-assert names==['Kompletny zawodnik','Skuteczny bez piłki','Styl w trakcie kształtowania','Kontrola bez zagrożenia','Poszukujący rytmu'],names
+assert names==['Kompletny zawodnik','Skuteczny bez piłki','Styl mieszany','Kontrola bez zagrożenia','Poszukujący rytmu'],names
 # Shootout results change official result quality without changing real goal difference.
 assert axes(player_dna([match(2,2,2,2,8,50,'W')]*10,ref))['consistency']>axes(player_dna([match(2,2,2,2,8,50,'L')]*10,ref))['consistency']
 print('R39 shared calibration, coverage, outcomes, distinct styles PASS')
