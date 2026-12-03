@@ -1,5 +1,10 @@
 export type Match = {
   match_no:number;
+  aggregate_offset?:number|null;
+  first_leg_home_score?:number|null;
+  first_leg_away_score?:number|null;
+  competition?:{home_elo:number;away_elo:number;home_expected:number;away_expected:number;home_gain:number;away_gain:number;belt_holder?:string|null}|null;
+  elo_result?:{home_elo:number;away_elo:number;home_delta:number;away_delta:number}|null;
   display_match_no?:number;
   stage:string;
   stage_label:string;
@@ -76,6 +81,7 @@ export type SetupResponse = {
   draft_available:string[];
   wildcard_suggestions:string[];
   pending_wildcard?:any;
+  remaining_wheel_pool?:string[];
   structure_preview?:any[];
   id?:string;
   status?:string;

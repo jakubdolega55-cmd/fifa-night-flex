@@ -66,6 +66,7 @@ export const api = {
       game_version:String(payload.game_version||'FC27'),
       stake_per_player:Number(payload.stake_per_player||0),
       cash_flags:[Boolean(payload.cash1),Boolean(payload.cash2)],
+      two_leg:Boolean(payload.two_leg),
     } : payload),
   }),
 
@@ -121,6 +122,8 @@ export const api = {
     return formRequest<any>(`/api/v1/tournaments/${tid}/matches/${no}/scan-preview`,form);
   },
 
+  belt:()=>jsonRequest<any>('/api/v1/stats/belt'),
+  compare:(a:string,b:string)=>jsonRequest<any>(`/api/v1/stats/compare/${encodeURIComponent(a)}/${encodeURIComponent(b)}`),
   playerStats:()=>jsonRequest<any>('/api/v1/stats/players'),
   badgeStats:()=>jsonRequest<any>('/api/v1/stats/badges'),
   records:()=>jsonRequest<any>('/api/v1/stats/records'),

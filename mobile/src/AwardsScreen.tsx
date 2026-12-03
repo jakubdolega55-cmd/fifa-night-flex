@@ -1,11 +1,12 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {api} from './api';
+import {BeltScreen} from './Competition';
 import {getPng} from './export';
 import {colors} from './theme';
 import {Btn,Card,Chip,ErrorBox,HScroll,Metric,Muted,Pill} from './ui';
 
-type Mode='awards'|'classifications'|'milestones'|'gala';
+type Mode='awards'|'classifications'|'milestones'|'gala'|'belt';
 const fmtDay=(v:any)=>{const s=String(v||'');if(!s)return 'Bez daty';const d=s.slice(0,10).split('-');return d.length===3?`${d[2]}-${d[1]}-${d[0]}`:s.slice(0,10)};
 
 function CategoryCards({categories,award}:{categories:any[];award:boolean}){
@@ -81,8 +82,8 @@ export default function AwardsScreen({controller=false}:{controller?:boolean}){
   return <ScrollView contentContainerStyle={s.pad}>
     <View style={s.between}><Text style={s.pageTitle}>Awards</Text>{seasonNo!=null?<View style={{flexDirection:'row',gap:5}}><Pressable style={[s.yearBtn,seasonNo<=1?{opacity:.35}:null]} disabled={seasonNo<=1} onPress={prev}><Text style={s.yearText}>−</Text></Pressable><Text style={s.year}>Sezon {seasonNo}</Text><Pressable style={[s.yearBtn,seasonNo>=currentSeasonNo?{opacity:.35}:null]} disabled={seasonNo>=currentSeasonNo} onPress={next}><Text style={s.yearText}>+</Text></Pressable></View>:null}</View>
     {seasonErr?<ErrorBox message={seasonErr}/>:null}
-    <HScroll><Chip label="🏆 AWARDS" active={mode==='awards'} onPress={()=>setMode('awards')}/><Chip label="🎯 KLASYFIKACJE" active={mode==='classifications'} onPress={()=>setMode('classifications')}/><Chip label="🏛️ KAMIENIE MILOWE" active={mode==='milestones'} onPress={()=>setMode('milestones')}/>{controller&&galaVisible?<Chip label="🎬 GALA" active={mode==='gala'} onPress={()=>setMode('gala')}/>:null}</HScroll>
-    {mode==='milestones'?<Milestones/>:seasonNo==null?<Text style={s.reason}>Ładowanie sezonu…</Text>:mode==='gala'?<GalaControl seasonNo={seasonNo}/>:<AwardsSeason seasonNo={seasonNo} mode={mode}/>}
+    <HScroll><Chip label="🏆 AWARDS" active={mode==='awards'} onPress={()=>setMode('awards')}/><Chip label="🎯 KLASYFIKACJE" active={mode==='classifications'} onPress={()=>setMode('classifications')}/><Chip label="🏛️ KAMIENIE MILOWE" active={mode==='milestones'} onPress={()=>setMode('milestones')}/><Chip label="👑 PAS MISTRZOWSKI" active={mode==='belt'} onPress={()=>setMode('belt')}/>{controller&&galaVisible?<Chip label="🎬 GALA" active={mode==='gala'} onPress={()=>setMode('gala')}/>:null}</HScroll>
+    {mode==='belt'?<BeltScreen/>:mode==='milestones'?<Milestones/>:seasonNo==null?<Text style={s.reason}>Ładowanie sezonu…</Text>:mode==='gala'?<GalaControl seasonNo={seasonNo}/>:<AwardsSeason seasonNo={seasonNo} mode={mode}/>}
   </ScrollView>;
 }
 
