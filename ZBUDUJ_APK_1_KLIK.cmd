@@ -1,35 +1,48 @@
 @echo off
 setlocal
-cd /d "%~dp0mobile"
-echo === FIFA NIGHT 1.1.3 - V16 APK BUILD ===
-where npm >nul 2>nul || (echo ERROR: npm nie jest zainstalowany lub nie ma go w PATH. & pause & exit /b 1)
-where npx >nul 2>nul || (echo ERROR: npx nie jest zainstalowany lub nie ma go w PATH. & pause & exit /b 1)
-echo [1/5] Instalacja/aktualizacja zaleznosci...
+title FIFA NIGHT R41 - APK V16
+cd /d "%~dp0mobile" || goto :err
+set "EAS_NO_VCS=1"
+set "EAS_PROJECT_ROOT=%CD%"
+echo ======================================================
+echo FIFA NIGHT FLEX 1.1.3 / R41 / Android V16
+echo APK build - Expo EAS (cloud)
+echo ======================================================
+where node >nul 2>nul || goto :node_missing
+where npm >nul 2>nul || goto :node_missing
+where npx >nul 2>nul || goto :node_missing
+node --version
+call npm.cmd --version || goto :err
+echo [1/5] Instalacja zaleznosci...
 call npm.cmd install || goto :err
 echo [2/5] Weryfikacja lokalnych herbow...
 call npm.cmd run verify:teams || goto :err
-echo [3/5] TypeScript check...
+echo [3/5] Sprawdzenie TypeScript...
 call npm.cmd run check || goto :err
 echo [4/5] Expo Doctor...
-call npx.cmd expo-doctor || goto :err
-echo [5/5] Sprawdzenie EAS...
-call npx.cmd eas-cli@latest whoami || goto :login
+call npx.cmd --yes expo-doctor || goto :err
+echo [5/5] Expo EAS...
+call npx.cmd --yes eas-cli@latest whoami || goto :login
 goto :build
 :login
-echo.
-echo Nie jestes zalogowany do EAS. Uruchamiam logowanie...
-call npx.cmd eas-cli@latest login || goto :err
-call npx.cmd eas-cli@latest whoami || goto :err
+echo Zaloguj sie do dotychczasowego konta Expo (kubsi).
+call npx.cmd --yes eas-cli@latest login || goto :err
+call npx.cmd --yes eas-cli@latest whoami || goto :err
 :build
 echo.
-echo Start builda APK preview...
-call npx.cmd eas-cli@latest build --platform android --profile preview || goto :err
+echo Uzyj dotychczasowego klucza podpisujacego. Nie generuj nowego.
+echo Start budowania APK w EAS...
+call npx.cmd --yes eas-cli@latest build --platform android --profile preview || goto :err
 echo.
-echo GOTOWE. EAS poda link do APK.
+echo GOTOWE. Link do buildu / APK znajduje sie powyzej.
 pause
 exit /b 0
+:node_missing
+echo Brak Node.js / npm / npx. Zainstaluj Node.js LTS i uruchom ponownie.
+pause
+exit /b 1
 :err
 echo.
-echo BUILD ZATRZYMANY. Sprawdz komunikat powyzej.
+echo BUILD ZATRZYMANY. Skopiuj komunikat bledu powyzej.
 pause
 exit /b 1

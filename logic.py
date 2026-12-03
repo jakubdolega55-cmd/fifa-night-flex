@@ -920,7 +920,7 @@ def schedule_double10(draw: dict, extra: dict) -> list[dict]:
 
 def schedule_for_format(draw: dict, format_key: str, extra: dict, rng: random.Random) -> list[dict]:
     if format_key=="duel1v1":
-        s=draw["slots"]; return [{"match_no":1,"stage":"DUEL","group_name":None,"home":f"P:{s['A']}","away":f"P:{s['B']}"}]
+        s=draw["slots"]; return [{"match_no":i,"stage":f"DUEL_LEG{i}" if extra.get("two_leg") else "DUEL","group_name":None,"home":f"P:{s['A']}","away":f"P:{s['B']}"} for i in range(1,3 if extra.get("two_leg") else 2)]
     if format_key=="league3_final": return schedule_league3(draw,rng)
     if format_key=="league4_final": return schedule_league4(draw,rng)
     if format_key=="double4": return schedule_double4(draw,extra)

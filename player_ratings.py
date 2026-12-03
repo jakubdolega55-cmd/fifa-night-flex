@@ -21,7 +21,7 @@ def replay_elo(matches, result_for_player):
         expected=1/(1+10**((ar['elo']-hr['elo'])/400))
         result=result_for_player(m,h)
         hp,ap=m.get('home_penalties'),m.get('away_penalties')
-        shootout=hp is not None and ap is not None and hp!=ap and m['home_score']==m['away_score'] and result!='D'
+        shootout=m.get("stage")!="DUEL_LEG2" and hp is not None and ap is not None and hp!=ap and m['home_score']==m['away_score'] and result!='D'
         k=16 if shootout else 32
         delta=k*({'W':1.0,'D':0.5,'L':0.0}[result]-expected)
         for pid,r,d in ((h,hr,delta),(a,ar,-delta)):

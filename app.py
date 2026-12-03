@@ -643,6 +643,7 @@ def render_duel_start(official_names:list[str], game_version:str="FC26", team_mo
     if real_helper_available(game_version,team_mode) and "Real Madryt" not in team_options:
         team_options.append("Real Madryt")
     with st.form("create_duel_form"):
+        two_leg=st.radio("Format",["Pojedynczy mecz","Dwumecz"],horizontal=True)=="Dwumecz"
         c1,c2=st.columns(2)
         with c1:
             p1=st.selectbox("Gracz 1",official_names,index=None,accept_new_options=True,placeholder="Wpisz nick lub wybierz",key="duel_p1")
@@ -653,12 +654,12 @@ def render_duel_start(official_names:list[str], game_version:str="FC26", team_mo
             t2=st.selectbox("Drużyna gracza 2",team_options,index=None,accept_new_options=True,placeholder="Wpisz lub wybierz drużynę",key="duel_t2")
             cash2=st.checkbox("💰 Gra za kasę",value=True,key="duel_cash2")
         stake=st.number_input("💰 Stawka na osobę (zł)",min_value=0.0,step=5.0,format="%.2f",value=float(db.last_stake()),key="duel_stake")
-        st.caption("Jeśli choć jedna osoba odznaczy „Gra za kasę”, mecz automatycznie będzie bezpłatny.")
+        st.caption("Stawka za cały pojedynek (także dwumecz). Jeśli choć jedna osoba odznaczy „Gra za kasę”, pojedynek będzie bezpłatny.")
         st.info("⚔️ Każdy mecz 1 vs 1 jest oficjalny. Może być grany za kasę albo bez stawki i nie wymaga przejęcia sterowania.")
         go=st.form_submit_button("⚔️ UTWÓRZ MECZ 1 VS 1",type="primary",use_container_width=True)
     if go:
         try:
-            db.create_duel([p1,p2],[t1,t2],False,stake,[cash1,cash2],game_version,team_mode)
+            db.create_duel([p1,p2],[t1,t2],False,stake,[cash1,cash2],game_version,team_mode,two_leg=two_leg)
             st.session_state.pop("last_spin",None);rr()
         except ValueError as e:st.error(str(e))
 
@@ -1190,7 +1191,7 @@ def render_structure(t):
 def stage_name(m):
     s=m["stage"]
     if s=="GROUP":return f"GRUPA {m['group_name']}"
-    return {"DUEL":"1 VS 1","LEAGUE":"LIGA","WB":"DRABINKA WYGRANYCH","WB_FINAL":"FINAŁ WINNERS","LB":"DRABINKA PRZEGRANYCH","LB_FINAL":"FINAŁ LOSERS","QF":"ĆWIERĆFINAŁ","BARRAGE":"BARAŻ","SF":"PÓŁFINAŁ","FINAL":"FINAŁ","RESET_FINAL":"RESET FINAL","PLAY_IN":"PLAY-IN","SWISS_R1":"SWISS • RUNDA 1","SWISS_R2":"SWISS • RUNDA 2","SWISS_R3":"SWISS • RUNDA 3","FINAL3":"FINAL THREE","LB_BRIDGE":"LOSERS • BRIDGE"}.get(s,s)
+    return {"DUEL":"1 VS 1","DUEL_LEG1":"PIERWSZY MECZ","DUEL_LEG2":"REWANŻ","LEAGUE":"LIGA","WB":"DRABINKA WYGRANYCH","WB_FINAL":"FINAŁ WINNERS","LB":"DRABINKA PRZEGRANYCH","LB_FINAL":"FINAŁ LOSERS","QF":"ĆWIERĆFINAŁ","BARRAGE":"BARAŻ","SF":"PÓŁFINAŁ","FINAL":"FINAŁ","RESET_FINAL":"RESET FINAL","PLAY_IN":"PLAY-IN","SWISS_R1":"SWISS • RUNDA 1","SWISS_R2":"SWISS • RUNDA 2","SWISS_R3":"SWISS • RUNDA 3","FINAL3":"FINAL THREE","LB_BRIDGE":"LOSERS • BRIDGE"}.get(s,s)
 
 def max_matches(fmt):
     value=str(FORMAT_MATCH_COUNTS.get(fmt) or "0").strip().split()[0]
@@ -1359,6 +1360,7 @@ def render_live_form(ctx,m):
 def render_match_context(m):
     ctx=db.match_context(m["home_player_id"],m["away_player_id"])
     render_live_form(ctx,m)
+    if not int((db.current_tournament() or {}).get("is_test") or 0):render_competition_preview(m)
     tags=[]
     if ctx.get("rivalry"):tags.append("🔥 RIVALRY")
     if ctx.get("derby"):tags.append("⚔️ DERBY")
@@ -1615,14 +1617,15 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
     with c2:
         ass=st.number_input(m.get("away_name") or "Gracz 2",min_value=0,max_value=99,value=int(edit.get("away_score") or 0),step=1,key=f"scan_as_{tid}_{no}_{scan_id}")
 
-    knockout=str(m.get("stage") or "") not in ("GROUP","LEAGUE") and not str(m.get("stage") or "").startswith("SWISS_")
+    knockout=str(m.get("stage") or "") not in ("GROUP","LEAGUE","DUEL_LEG1","DUEL_LEG2") and not str(m.get("stage") or "").startswith("SWISS_")
     try: group_tb=db.group_match_tiebreak_context(tid,no) if str(m.get("stage") or "")=="GROUP" else {"required":False}
     except Exception: group_tb={"required":False}
     group_decider=bool(group_tb.get("required"))
     if group_decider:
         st.warning("⚠️ Ten mecz może rozstrzygnąć awans. Remis po 90 minutach = dogrywka; jeśli nadal remis = karne.")
     pens_default=edit.get("home_penalties") is not None and edit.get("away_penalties") is not None
-    show_pens=bool(pens_default or ((knockout or group_decider) and int(hs)==int(ass)))
+    aggregate_tie=m.get("stage")=="DUEL_LEG2" and m.get("aggregate_offset") is not None and int(hs)-int(ass)+int(m["aggregate_offset"])==0
+    show_pens=bool(aggregate_tie or (not str(m.get("stage")).startswith("DUEL_LEG") and (pens_default or ((knockout or group_decider) and int(hs)==int(ass)))))
     use_pens=False;hp=ap=None
     if show_pens:
         use_pens=st.checkbox("🎯 Mecz rozstrzygnięty serią karnych",value=pens_default,key=f"scan_use_pens_{tid}_{no}_{scan_id}")
@@ -1708,9 +1711,9 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
         if not check["complete"]:
             st.error("Nie zapisano. Najpierw popraw wydarzenia tak, aby wszystkie bramki zgadzały się z wynikiem.")
             return
-        if knockout and int(hs)==int(ass):
+        if aggregate_tie or (knockout and int(hs)==int(ass)):
             if not use_pens or hp is None or ap is None or int(hp)==int(ap):
-                st.error("Nie zapisano. Remis w fazie pucharowej wymaga wyniku serii karnych.")
+                st.error("Nie zapisano. Remis w dwumeczu wymaga wyniku serii karnych." if aggregate_tie else "Nie zapisano. Remis w fazie pucharowej wymaga wyniku serii karnych.")
                 return
         try:
             db.save_result(tid,no,int(hs),int(ass),int(hp) if use_pens and hp is not None else None,int(ap) if use_pens and ap is not None else None,events=final_events,summary_preview=data.get("summary_preview"))
@@ -1907,6 +1910,8 @@ def score_form(tid,m,fmt):
     try: group_tb=db.group_match_tiebreak_context(tid,no) if str(m.get("stage") or "")=="GROUP" else {"required":False}
     except Exception: group_tb={"required":False}
     group_decider=bool(group_tb.get("required"))
+    if m.get("stage")=="DUEL_LEG2" and m.get("aggregate_offset") is not None:
+        st.caption(f"Pierwszy mecz: {m.get('first_leg_home_score')}:{m.get('first_leg_away_score')}")
     start_home = 1 if wb_bonus else 0
     if wb_bonus and st.session_state.get(f"hs_{tid}_{no}",1) < 1:st.session_state[f"hs_{tid}_{no}"]=1
     if group_decider:
@@ -1917,6 +1922,8 @@ def score_form(tid,m,fmt):
     with c1:hs=st.number_input(m["home_name"],min_value=start_home,max_value=99,value=start_home,step=1,key=f"hs_{tid}_{no}")
     with mid:st.markdown("<div class='score-separator'>:</div>",unsafe_allow_html=True)
     with c2:ass=st.number_input(m["away_name"],min_value=0,max_value=99,value=0,step=1,key=f"as_{tid}_{no}")
+    if m.get("stage")=="DUEL_LEG2" and m.get("first_leg_home_score") is not None:
+        st.markdown(f"**Wynik łączny: {m['first_leg_home_score']+int(hs)}:{m['first_leg_away_score']+int(ass)}**")
     st.divider()
     st.markdown("### ⚽ Strzelcy — opcjonalnie")
     st.caption("Domyślnie są 3 kompaktowe wiersze na drużynę. Możesz dodać kolejne lub zostawić wszystko puste.")
@@ -1925,8 +1932,8 @@ def score_form(tid,m,fmt):
     with sc2:away_sc=_scorer_side_form(tid,m,"away",m["away_team"],m["away_name"])
     if wb_bonus:st.caption("Bonusowe 1:0 z Winners Bracket nie ma strzelca.")
     if st.button("✅ ZATWIERDŹ WYNIK",type="primary",use_container_width=True,key=f"save_score_{tid}_{no}"):
-        scorers={"home":home_sc,"away":away_sc};ko=m["stage"] not in ("GROUP","LEAGUE") and not str(m.get("stage") or "").startswith("SWISS_")
-        if (ko or group_decider) and int(hs)==int(ass):st.session_state.pending_ko={"tid":tid,"no":no,"hs":int(hs),"as":int(ass),"scorers":scorers,"group_decider":group_decider};rf()
+        scorers={"home":home_sc,"away":away_sc};ko=m["stage"] not in ("GROUP","LEAGUE","DUEL_LEG1","DUEL_LEG2") and not str(m.get("stage") or "").startswith("SWISS_")
+        if (m.get("stage")=="DUEL_LEG2" and m.get("aggregate_offset") is not None and int(hs)-int(ass)+int(m["aggregate_offset"])==0) or ((ko or group_decider) and int(hs)==int(ass)):st.session_state.pending_ko={"tid":tid,"no":no,"hs":int(hs),"as":int(ass),"scorers":scorers,"group_decider":group_decider};rf()
         else:
             try:db.save_result(tid,no,int(hs),int(ass),scorers=scorers);rf()
             except ValueError as e:st.error(str(e))
@@ -2035,7 +2042,7 @@ def render_special_event(tid:str, b:dict) -> bool:
 
 @st.fragment
 def live(tid:str):
-    b=db.bundle(tid);t=b["tournament"];meta=b["meta"];fmt=meta["format_key"]
+    b=db.bundle(tid);t=b["tournament"];meta=b["meta"];fmt=meta["format_key"];extra=meta.get("extra") or {}
     if t["status"]=="completed":
         summary=db.tournament_summary(tid);champ=summary.get("champion") or "Zwycięzca"
         finance=db.finance_event(tid) if not int(t.get("is_test") or 0) else None
@@ -2045,7 +2052,8 @@ def live(tid:str):
             if m and m.get("home_penalties") is not None:score+=f" (k. {m.get('home_penalties')}:{m.get('away_penalties')})"
             st.markdown(f'<div class="winner"><div class="match-no">ZWYCIĘZCA 1 VS 1</div><div style="font-size:3rem">⚔️</div><div class="player-big">{esc(champ)}</div></div>',unsafe_allow_html=True)
             if st.session_state.get("celebrated")!=tid:st.balloons();st.session_state.celebrated=tid
-            if m:st.success(f"**{esc(m.get('home_name'))} {score} {esc(m.get('away_name'))}**")
+            if extra.get("two_leg"):render_duel_aggregate(b.get("matches") or [])
+            elif m:st.success(f"**{esc(m.get('home_name'))} {score} {esc(m.get('away_name'))}**")
             if finance and int(finance.get("prize_cents") or 0)>0:
                 st.info(f"💰 Zwycięzca otrzymuje **{pln_cents(finance['prize_cents'])} zł**. Mecz 1v1 nie rusza jackpotu turniejowego.")
             elif float((meta.get("extra") or {}).get("stake_per_player") or 0)<=0:
@@ -2129,7 +2137,7 @@ def live(tid:str):
     if not cur:st.info("Czekam na rozstrzygnięcie poprzedniego etapu…");return
     live_schedule=db.live_schedule_from(b.get("matches") or [],meta.get("extra") or {})
     absence_targets=_absence_targets_for_schedule(tid,live_schedule)
-    total=max_matches(fmt)
+    total=2 if extra.get('two_leg') else max_matches(fmt)
     display_by_no={int(x.get("match_no") or 0):int(x.get("display_match_no") or x.get("match_no") or 0) for x in live_schedule}
     cur_display_no=display_by_no.get(int(cur.get("match_no") or 0),int(cur.get("match_no") or 0))
     if not int(t.get("is_test") or 0):
@@ -2158,25 +2166,27 @@ def live(tid:str):
             try:
                 db.defer_match(tid,int(cur["match_no"]));rf()
             except ValueError as e:st.error(str(e))
-    with st.expander("🏳️ Poddaj mecz"):
-        st.caption("Walkower 3:0 liczy się tylko w tym turnieju.")
-        options=[str(cur.get("home_player_id") or ""),str(cur.get("away_player_id") or "")]
-        names={str(cur.get("home_player_id") or ""):str(cur.get("home_name") or "?"),str(cur.get("away_player_id") or ""):str(cur.get("away_name") or "?")}
-        with st.form(f"forfeit_{tid}_{cur['match_no']}"):
-            loser=st.radio("Kto poddaje mecz?",options=options,format_func=lambda pid:names.get(pid,"?"),horizontal=True)
-            confirm=st.checkbox("Potwierdzam poddanie i wynik turniejowy 3:0")
-            do_forfeit=st.form_submit_button("🏳️ ZAPISZ PODDANIE",use_container_width=True)
-        if do_forfeit:
-            if not confirm: st.error("Zaznacz potwierdzenie poddania.")
-            else:
-                try: db.forfeit_match(tid,int(cur["match_no"]),loser);rf()
-                except ValueError as e: st.error(str(e))
+    if not str(cur.get("stage")).startswith("DUEL_LEG"):
+        with st.expander("🏳️ Poddaj mecz"):
+            st.caption("Walkower 3:0 liczy się tylko w tym turnieju.")
+            options=[str(cur.get("home_player_id") or ""),str(cur.get("away_player_id") or "")]
+            names={str(cur.get("home_player_id") or ""):str(cur.get("home_name") or "?"),str(cur.get("away_player_id") or ""):str(cur.get("away_name") or "?")}
+            with st.form(f"forfeit_{tid}_{cur['match_no']}"):
+                loser=st.radio("Kto poddaje mecz?",options=options,format_func=lambda pid:names.get(pid,"?"),horizontal=True)
+                confirm=st.checkbox("Potwierdzam poddanie i wynik turniejowy 3:0")
+                do_forfeit=st.form_submit_button("🏳️ ZAPISZ PODDANIE",use_container_width=True)
+            if do_forfeit:
+                if not confirm: st.error("Zaznacz potwierdzenie poddania.")
+                else:
+                    try: db.forfeit_match(tid,int(cur["match_no"]),loser);rf()
+                    except ValueError as e: st.error(str(e))
     score_form(tid,cur,fmt)
     nxt=db.visible_next_match_from(b["matches"],int(cur["match_no"]),meta.get("extra") or {})
     if nxt:
         st.markdown("### ⏭️ Następny mecz")
         st.markdown(f'<div class="mini-card"><div style="display:flex;justify-content:space-between;gap:14px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">{team_visual_html(nxt.get("home_team"),44)}<b>{esc(nxt.get("home_name"))}</b><span class="team-small">{esc(nxt.get("home_team"))}</span></div><div style="color:#64748b;font-weight:900">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">{team_visual_html(nxt.get("away_team"),44)}<b>{esc(nxt.get("away_name"))}</b><span class="team-small">{esc(nxt.get("away_team"))}</span></div></div></div>',unsafe_allow_html=True)
         render_match_absences(nxt,absence_targets,compact=True)
+        if not int(t.get("is_test") or 0):render_competition_preview(nxt)
     if st.button("↩️ Cofnij ostatni wynik / poddanie / nierozgrany mecz",use_container_width=True,key=f"undo_{tid}_{cur['match_no']}"):
         st.session_state.pop("pending_ko",None);db.undo_last_result(tid);rf()
     tables=db.standings(tid)
@@ -2573,6 +2583,8 @@ def render_schedule(t,widget_prefix=""):
         for x in db.milestones_in_tournament(t["id"]):
             if x.get("match_no") is not None:
                 milestone_by_match.setdefault(int(x["match_no"]),[]).append(x)
+    rated=[m for m in matches if m.get('home_score') is not None and m.get('match_status')!='forfeit'] if not int(t.get('is_test') or 0) else []
+    elo_results={int(m['match_no']):v for m,v in zip(rated,db.competition_preview([dict(m,tournament_id=t['id']) for m in rated])) if v} if rated else {}
     for m in matches:
         no=int(m["match_no"]);display_no=int(m.get("display_match_no") or no);status=str(m.get("match_status") or "pending");skipped=status=="skipped";forfeited=status=="forfeit"
         played=m.get("home_score") is not None
@@ -2597,8 +2609,75 @@ def render_schedule(t,widget_prefix=""):
         st.markdown(f'<div class="mini-card"><span class="match-no">{icon} MECZ {display_no} • {stage_name(m)}{esc(live_tag)}{bonus}{esc(milestone_tag)}</span><br><b>{names}</b><span style="float:right" class="scoreline">{esc(result)}</span></div>',unsafe_allow_html=True)
         if skipped:st.caption("Ten mecz świadomie nie został rozegrany i nie wchodzi do statystyk.")
         elif forfeited:st.caption("Poddanie: 3:0 liczy się tylko do sytuacji w tym turnieju. Poza turniejem ten mecz nie istnieje statystycznie.")
-        elif played:_render_match_scorer_details(t["id"],m,no)
+        elif played:
+            er=elo_results.get(no)
+            if er:st.caption(f"ELO: {m['home_name']} {er['home_delta']:+.1f} · {m['away_name']} {er['away_delta']:+.1f}")
+            _render_match_scorer_details(t["id"],m,no)
 
+
+
+def render_duel_aggregate(matches):
+    legs=[m for m in matches if m.get("stage") in ("DUEL_LEG1","DUEL_LEG2")]
+    if len(legs)!=2 or any(m.get("home_score") is None for m in legs):return
+    first,second=legs
+    hs=sum(int(m["home_score"]) for m in legs);ass=sum(int(m["away_score"]) for m in legs)
+    pens=f" (karne {second['home_penalties']}:{second['away_penalties']})" if second.get("home_penalties") is not None else ""
+    st.success(f"**Wynik łączny: {first['home_name']} {hs}:{ass} {first['away_name']}{pens}**")
+    for m in legs:st.caption(f"{stage_name(m)} • {m['home_team']} {m['home_score']}:{m['away_score']} {m['away_team']}")
+
+
+def render_competition_preview(m):
+    p=db.competition_preview([m])[0]
+    if not p:return
+    a,b=st.columns(2)
+    a.metric(str(m.get('home_name')),f"{p['home_elo']} ELO",f"+{p['home_gain']} za wygraną")
+    b.metric(str(m.get('away_name')),f"{p['away_elo']} ELO",f"+{p['away_gain']} za wygraną")
+    st.caption(f"Oczekiwany wynik ELO: {p['home_expected']}% — {p['away_expected']}%")
+    if p['belt_holder']:st.markdown("**👑 Dwumecz o pas mistrzowski**" if str(m.get("stage")).startswith("DUEL_LEG") else "**👑 Mecz o pas mistrzowski**")
+
+
+def render_belt_view(b,personal=False):
+    st.markdown("#### 👑 Pas mistrzowski")
+    if personal:
+        if b.get('current'):st.markdown("**Aktualny mistrz**")
+        a,c,d,e=st.columns(4);a.metric('Zdobycia',b.get('captures',0));c.metric('Obrony',b.get('defenses',0));d.metric('Rekord serii',b.get('best_streak',0));e.metric('Walki o pas',b.get('matches',0))
+    else:
+        st.markdown(f"### {b.get('holder_name') or 'Brak mistrza'}");st.metric('Aktualna seria obron',b.get('streak',0))
+        rows=list((b.get('players') or {}).values())
+        if rows:st.dataframe(pd.DataFrame([{'Gracz':r['name'],'Zdobycia':r['captures'],'Obrony':r['defenses'],'Rekord serii':r['best_streak']} for r in sorted(rows,key=lambda r:-r['defenses'])]),hide_index=True,use_container_width=True)
+    with st.expander('Historia walk o pas',expanded=not personal):
+        history=b.get('history') or []
+        if not history:st.caption('Brak walk o pas.')
+        limit=st.selectbox('Liczba walk',[10,25,50,'Wszystkie'],key=f"belt_history_limit_{'profile' if personal else 'global'}")
+        for m in history if limit=='Wszystkie' else history[:limit]:
+            pens=f" (k. {m['home_penalties']}:{m['away_penalties']})" if m.get('home_penalties') is not None else ''
+            st.write(f"{str(m['date'])[:10]} • {m.get('event_context') or 'Mecz'} • {m['home_name']} {m['home_score']}:{m['away_score']}{pens} {m['away_name']} • { {'defense':'Obrona','transfer':'Zmiana mistrza','draw':'Remis'}[m['result']] }")
+            if m['result']=='transfer':st.caption(f"{m.get('holder_before_name') or '—'} → {m.get('holder_after_name') or '—'}")
+            if not m.get('duel') and m.get('home_team') and m.get('away_team'):st.caption(f"{m['home_team']} — {m['away_team']}")
+
+
+def render_compare_players(profile,opts,selected):
+    with st.expander('PORÓWNAJ Z GRACZEM'):
+        other=st.selectbox('Rywal',[x for x in opts if x!=selected],index=None,key=f"r41_compare_{profile['player_id']}")
+        if not other:return
+        from rivalry import comparison_rows
+        opponent=db.player_profile(opts[other])
+        if not opponent:return
+        rows=comparison_rows(db,profile,opponent)
+        groups=list(dict.fromkeys(r['group'] for r in rows))
+        group=st.segmented_control('Kategoria',groups,default=groups[0],key=f"r41_compare_group_{profile['player_id']}") or groups[0]
+        st.dataframe(pd.DataFrame([{'Statystyka':r['label'],selected:r['a'] if r['a'] is not None else '—',other:r['b'] if r['b'] is not None else '—'} for r in rows if r['group']==group]),hide_index=True,use_container_width=True)
+        if group!='DNA':return
+        import matplotlib.pyplot as plt
+        import math
+        axes=(profile.get('player_dna') or {}).get('axes') or []
+        if len(axes)==6:
+            fig,ax=plt.subplots(figsize=(5,4),subplot_kw={'projection':'polar'},facecolor='#0b1726',layout='constrained');ax.set_facecolor('#0b1726');ax.set_theta_offset(math.pi/2);ax.set_theta_direction(-1)
+            ang=[i*math.pi/3 for i in range(6)];ax.set_xticks(ang,[x['label'] for x in axes]);ax.tick_params(colors='#a8bfd4');ax.set_ylim(0,100);ax.set_yticklabels([]);ax.grid(color='#30455e')
+            for pr,color in ((profile,'#34d399'),(opponent,'#fbbf24')):
+                vals={x['key']:x.get('value') for x in (pr.get('player_dna') or {}).get('axes',[])};v=[vals.get(x['key']) for x in axes];v=[float('nan') if x is None else x for x in v];ax.plot(ang+[ang[0]],v+[v[0]],marker='o',color=color,label=pr['name']);
+                if all(math.isfinite(x) for x in v):ax.fill(ang+[ang[0]],v+[v[0]],color=color,alpha=.12)
+            ax.legend(loc='lower center',bbox_to_anchor=(.5,-.15));st.pyplot(fig,use_container_width=True);plt.close(fig)
 
 
 def render_player_ratings(profile:dict):
@@ -2831,6 +2910,8 @@ def render_stats(t=None,readonly:bool=False):
                 a7.metric("Faule / mecz",f"{advanced['fouls_per_match']:.1f}" if advanced.get("fouls_per_match") is not None else "—")
 
             render_player_ratings(profile)
+            render_belt_view(profile.get("belt") or {},personal=True)
+            render_compare_players(profile,opts,selected)
             render_player_development(profile,str(opts[selected]))
             event_stats=db.player_detailed_event_stats(opts[selected])
             st.markdown("#### 🧾 Dyscyplina, karne i minuty")
@@ -3238,7 +3319,9 @@ def award_owner_name(category_key, candidate_id=None, candidate_name=None):
 
 def render_awards(readonly:bool=False):
     st.subheader("🏆 FIFA Night Awards")
-    section=st.segmented_control("Sekcja",["🏆 Awards","🎯 Klasyfikacje","🏛️ Kamienie milowe"],default="🏆 Awards",key=f"awards_section_{int(readonly)}",label_visibility="collapsed") or "🏆 Awards"
+    section=st.segmented_control("Sekcja",["🏆 Awards","🎯 Klasyfikacje","🏛️ Kamienie milowe","👑 Pas mistrzowski"],default="🏆 Awards",key=f"awards_section_{int(readonly)}",label_visibility="collapsed") or "🏆 Awards"
+    if section=="👑 Pas mistrzowski":
+        render_belt_view(db.belt_state());return
     if section=="🏛️ Kamienie milowe":
         render_global_milestones(readonly=readonly)
         return
@@ -3597,7 +3680,7 @@ def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widg
         r=by_id[str(tid)];fmt=str(r.get("format_key") or "");unfinished=str(r.get("status") or "")=="abandoned"
         when=fmt_history_datetime(r.get("completed_at") or r.get("created_at"));day=when.split(" ",1)[0]
         if int(r.get("is_test") or 0):prefix="🧪 TEST"
-        elif fmt=="duel1v1":prefix="⚔️ 1 VS 1"
+        elif fmt=="duel1v1":prefix="⚔️ DWUMECZ" if r.get("two_leg") else "⚔️ 1 VS 1"
         elif unfinished:prefix=f"⚠️ FIFA Night #{r.get('official_no') or '—'} • NIEDOKOŃCZONY"
         else:prefix=f"🏆 FIFA Night #{r.get('official_no') or '—'}"
         champ=("bez mistrza" if unfinished else (r.get("champion_name") or "—"))
@@ -3609,7 +3692,7 @@ def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widg
     unfinished=str(t.get("status") or row.get("status") or "")=="abandoned"
     when=fmt_history_datetime(t.get("completed_at") or t.get("created_at"))
     if int(t.get("is_test") or 0):badge="🧪 TURNIEJ TESTOWY"
-    elif fmt=="duel1v1":badge="⚔️ 1 VS 1"
+    elif fmt=="duel1v1":badge="⚔️ DWUMECZ" if row.get("two_leg") else "⚔️ 1 VS 1"
     elif unfinished:badge=f"⚠️ FIFA NIGHT #{row.get('official_no') or '—'} • NIEDOKOŃCZONY"
     else:badge=f"🏆 FIFA NIGHT #{row.get('official_no') or '—'}"
     st.markdown(f"### {badge}")
@@ -3622,6 +3705,7 @@ def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widg
         champ=summary.get("champion") or row.get("champion_name") or "—"
         if fmt=="duel1v1":
             st.success(f"⚔️ **Zwycięzca: {champ}**")
+            if (meta.get("extra") or {}).get("two_leg"):render_duel_aggregate(matches)
         else:
             c1,c2,c3=st.columns(3);c1.success(f"🏆 **1. {champ}**");c2.info(f"🥈 **2. {summary.get('runner_up') or '—'}**")
             third=summary.get("third_place") or {};third_places=summary.get("third_places") or ([third] if third else [])
@@ -3819,6 +3903,7 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
         label="ZWYCIĘZCA 1 VS 1" if fmt=="duel1v1" else "MISTRZ FIFA NIGHT"
         icon="⚔️" if fmt=="duel1v1" else "🏆"
         st.markdown(f"<div class='winner'><div class='match-no'>{label}</div><div style='font-size:3rem'>{icon}</div><div class='player-big'>{esc(champ)}</div></div>",unsafe_allow_html=True)
+        if extra.get("two_leg"):render_duel_aggregate(b.get("matches") or [])
         if fmt!="duel1v1":
             runner=summary.get("runner_up") or "—"
             c1,c2=st.columns(2);c1.success(f"🏆 **{champ}**");c2.info(f"🥈 **{runner}**")
@@ -3907,12 +3992,13 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
         render_live_milestone_alerts(tid,compact=True)
     display_by_no={int(x.get("match_no") or 0):int(x.get("display_match_no") or x.get("match_no") or 0) for x in schedule}
     cur_display_no=display_by_no.get(int(cur.get("match_no") or 0),int(cur.get("match_no") or 0))
-    st.markdown(f'<div class="match-no">MECZ {cur_display_no}/{max_matches(fmt)} • {stage_name(cur)}</div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="match-no">MECZ {cur_display_no}/{2 if extra.get('two_leg') else max_matches(fmt)} • {stage_name(cur)}</div>',unsafe_allow_html=True)
     stake_card=_match_stake_card(fmt,cur)
     if stake_card:st.markdown(stake_card,unsafe_allow_html=True)
     st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;gap:20px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("home_team"),112)}<div class="player-big">{esc(cur["home_name"])}</div><div class="team-small">{esc(cur["home_team"])}</div></div><div style="font-size:1.7rem;font-weight:900;color:#94a3b8">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("away_team"),112)}<div class="player-big">{esc(cur["away_name"])}</div><div class="team-small">{esc(cur["away_team"])}</div></div></div></div>',unsafe_allow_html=True)
     render_live_form(db.match_context(cur["home_player_id"],cur["away_player_id"]),cur)
     render_match_absences(cur,absence_targets,compact=True)
+    if not int(t.get("is_test") or 0):render_competition_preview(cur)
     # NEXT and the public M1/M2 timetable use the same iterative scheduler projection.
     # If a KO result can immediately unlock a new playable match, NEXT stays unknown
     # until the score is saved rather than advertising a pairing that may become false.
@@ -3921,6 +4007,7 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
         st.markdown("### ⏭️ Następny mecz")
         st.markdown(f'<div class="mini-card"><div style="display:flex;justify-content:space-between;gap:14px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">{team_visual_html(nxt.get("home_team"),64)}<b>{esc(nxt.get("home_name"))}</b><span class="team-small">{esc(nxt.get("home_team"))}</span></div><div style="color:#64748b;font-weight:900">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">{team_visual_html(nxt.get("away_team"),64)}<b>{esc(nxt.get("away_name"))}</b><span class="team-small">{esc(nxt.get("away_team"))}</span></div></div></div>',unsafe_allow_html=True)
         render_match_absences(nxt,absence_targets,compact=True)
+        if not int(t.get("is_test") or 0):render_competition_preview(nxt)
         nxt_no=int(nxt.get("match_no") or 0)
         tail=[m for m in ready if int(m.get("match_no") or 0) not in {int(cur.get("match_no") or 0),nxt_no}]
         if tail:

@@ -1,16 +1,105 @@
-R40 targeted validation (2026-12-01)
-PASS player_dna_r38_smoke.py (style reachability and fallback name updated)
-PASS player_dna_r39_smoke.py (fallback name updated)
-PASS player_dna_r40_smoke.py (5 R39 screenshot vectors, negative styles, UI captions)
-PASS player_ratings_r37_smoke.py
-PASS player_development_badges_r35_smoke.py
-PASS player_recent_matches_r33_smoke.py
+R41 final-code full regression: isolated SQLite / synthetic data
+PASS achievement_categories_profile_r31_smoke.py
+PASS audit_regression_smoke.py
+PASS achievement_badge_context_r30_smoke.py
+PASS achievement_badge_details_r29_smoke.py
+PASS achievement_badges_r27_smoke.py
 PASS awards_admin_controls_r32_smoke.py
-PASS mobile_awards_season_smoke.py
+PASS awards_frequency_fairness_smoke.py
+PASS awards_season_close_smoke.py
+PASS awards_logic_patch_smoke.py
+PASS backup_r36_smoke.py
+PASS competition_r41_b_smoke.py
+PASS competition_r41_smoke.py
+PASS competition_r41_c_smoke.py
+PASS big_patch_smoke.py
+PASS de456_draw_smoke.py
+PASS de_bye_public_schedule_smoke.py
+PASS de9_de10_smoke.py
+PASS de_manual_draw_trigger_smoke.py
+PASS fc27_draw_weight_tuning_smoke.py
+PASS event_parser_r24_smoke.py
+PASS club_pool_and_test_reset_smoke.py
+PASS fc27_real_ban_mobile_settings_smoke.py
+PASS fc27_partial_wheel_wc_bias_smoke.py
+PASS fc27_real_ban_switch_smoke.py
+PASS fc27_real_profile_admin_visibility_smoke.py
+PASS fc27_small_wheel_smoke.py
+PASS final3_visible_tiebreak_smoke.py
+PASS finalist_opener_streamlit_last_smoke.py
+PASS forfeit_smoke.py
+PASS format_first_win_milestones_smoke.py
 PASS gala_cinematic_intros_smoke.py
+PASS gala_backend_smoke.py
+PASS gala_closeout_smoke.py
+PASS gala_counters_smoke.py
+PASS gala_mobile_controller_smoke.py
+PASS gala_sync_snapshot_smoke.py
+PASS gala_tv_fx_source_smoke.py
+PASS gala_tv_handshake_smoke.py
+PASS gala_tv_intro_no_double_render_smoke.py
 PASS gala_tv_payload_smoke.py
+PASS group_tiebreak_smoke.py
+PASS knockout8_smoke.py
+PASS live_schedule_display_order_smoke.py
+PASS live_stats_awards_smoke.py
+PASS local_team_assets_packed_smoke.py
+PASS manual_event_scorer_draw_smoke.py
+PASS milestones_refresh_modes_smoke.py
+PASS mobile_formdata_sdk57_source_smoke.py
+PASS mobile_png_export_sdk57_smoke.py
+PASS mobile_awards_season_smoke.py
+PASS national_mode_fc27_smoke.py
+PASS next_match_projection_smoke.py
+PASS penalty_miss_icon_prompt_smoke.py
+PASS player_dna_r39_smoke.py
+PASS player_dna_r38_smoke.py
+PASS player_dna_r40_smoke.py
+PASS player_recent_matches_r33_smoke.py
+PASS fc27_real_player_handicap_smoke.py
+PASS player_development_badges_r35_smoke.py
+FAIL public_schedule_next_invariant_smoke.py
+PASS records_summary_turnaround_r28_smoke.py
+PASS second_yellow_red_counters_smoke.py
+PASS smart_scheduler_smoke.py
 PASS streamlit_auto_tournament_compact_tv_smoke.py
-PASS mobile_api_smoke.py (52/52)
-PASS Python compile: app.py, ui.py, player_ratings.py (existing ui.py escape warning)
-PASS TSX syntax transpilation: App, PlayerRatings, AwardsScreen, FifaScreen, StatsScreen
-No full regression, full TypeScript typecheck, EAS build, device or production DB test.
+PASS player_ratings_r37_smoke.py
+PASS summary_classifications_r26_smoke.py
+PASS summary_last_team_yellow_smoke.py
+PASS swiss_draws_3_1_0_smoke.py
+PASS summary_stability_r34_smoke.py
+PASS swiss_smoke.py
+PASS swiss_standings_render_smoke.py
+PASS team_repeat_penalty_smoke.py
+PASS team_visuals_live_form_smoke.py
+PASS tiebreak_undo_smoke.py
+PASS tv_partial_wheel_idle_source_smoke.py
+PASS versioning_alias_smoke.py
+PASS wheel_shrink_smoke.py
+PASS visible_tiebreak_draw_smoke.py
+PASS visible_draw_policy_smoke.py
+PASS mobile_api_smoke.py
+TOTAL 80 PASS 79 FAIL 1
+
+Earlier C run: 80/80 PASS before adding post-match ELO display.
+Known intermittent public_schedule_next_invariant_smoke.py: groups6 missing current. R40 3/4 PASS; R41 1/4 PASS on four reruns each. Same exception reproduced on R40; not fixed.
+Mobile API 52/52 PASS; backup roundtrip PASS; Python syntax PASS (existing ui.py escape warning); local team assets OK (14 club crests).
+PASS mobile/App.tsx
+PASS mobile/src/AwardsScreen.tsx
+PASS mobile/src/Competition.tsx
+PASS mobile/src/FifaScreen.tsx
+PASS mobile/src/PlayerDevelopment.tsx
+PASS mobile/src/PlayerRatings.tsx
+PASS mobile/src/StatsScreen.tsx
+PASS mobile/src/api.ts
+PASS mobile/src/export.ts
+PASS mobile/src/export.web.ts
+PASS mobile/src/storage.ts
+PASS mobile/src/storage.web.ts
+PASS mobile/src/teamVisuals.tsx
+PASS mobile/src/theme.ts
+PASS mobile/src/types.ts
+PASS mobile/src/ui.tsx
+PASS mobile/src/webCompat.ts
+TS/TSX 17/17
+No full tsc, Expo export, EAS APK build, physical device, real AI, real Streamlit UI or production Postgres tests.

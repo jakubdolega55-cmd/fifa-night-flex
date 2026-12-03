@@ -241,7 +241,7 @@ def standings_df(rows):
 def result_text(m):
     if m.get("home_score") is None:return "—"
     s=f'{m["home_score"]}:{m["away_score"]}'
-    if m.get("home_penalties") is not None:s+=f' (k. {m["home_penalties"]}:{m["away_penalties"]})'
+    if m.get("home_penalties") is not None:s+=f' ({"k. dwumeczu" if m.get("stage")=="DUEL_LEG2" else "k."} {m["home_penalties"]}:{m["away_penalties"]})'
     return s
 
 

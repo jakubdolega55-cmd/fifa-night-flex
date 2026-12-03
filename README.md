@@ -1,6 +1,6 @@
 # FIFA Night Flex 1.1.3 — TEST CANDIDATE
 
-**Aktualna baza: R40 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-01_R40.md`. Poniżej pozostają wcześniejsze notatki projektu; aktualne decyzje i testy w checkpointach R34–R40.
+**Aktualna baza: R41 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-03_R41.md`. Zbiorczy pakiet rywalizacji: pas mistrzowski, dwumecz, 13 klasyfikacji, ELO na kartach i porównanie. Poniżej pozostają wcześniejsze notatki projektu.
 
 Aktualna paczka testowa: Streamlit laptop/TV + FastAPI/Render + Neon PostgreSQL + PWA/Android.
 

@@ -33,6 +33,7 @@ TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 
 STAGE_LABELS = {
     "DUEL": "1 VS 1",
+    "DUEL_LEG1": "PIERWSZY MECZ", "DUEL_LEG2": "REWANŻ",
     "GROUP": "GRUPA",
     "LEAGUE": "LIGA",
     "WB": "DRABINKA WYGRANYCH",
@@ -210,6 +211,7 @@ class CreateTournamentPayload(BaseModel):
 
 
 class CreateDuelPayload(BaseModel):
+    two_leg: bool = False
     player_names: list[str]
     team_names: list[str]
     game_version: str = "FC27"
@@ -271,6 +273,9 @@ def clean_match(match: dict[str, Any]) -> dict[str, Any]:
         "display_match_no": int(match.get("display_match_no") or match.get("match_no") or 0),
         "stage": match.get("stage"),
         "stage_label": stage_label(match),
+        "aggregate_offset":match.get("aggregate_offset"),
+        "first_leg_home_score":match.get("first_leg_home_score"),
+        "first_leg_away_score":match.get("first_leg_away_score"),
         "group_name": match.get("group_name"),
         "home_player_id": match.get("home_player_id"),
         "away_player_id": match.get("away_player_id"),
@@ -1699,6 +1704,15 @@ def live_payload() -> dict[str, Any]:
             item["group_tiebreak"]=group_tiebreak
         schedule_clean.append(item)
     next_clean=clean_match(next_raw) if next_raw else None
+    if not int(tournament.get('is_test') or 0):
+        cards=[m for m in (current_clean,next_clean) if m]
+        played_cards=[m for m in schedule_clean if m.get('home_score') is not None and m.get('match_status')!='forfeit']
+        all_cards=cards+played_cards
+        previews=db.competition_preview([dict(m,tournament_id=tid) for m in all_cards]) if all_cards else []
+        for m,preview in zip(all_cards,previews):
+            if preview:
+                m['elo_result' if m.get('home_score') is not None else 'competition']=preview
+    if extra.get('two_leg'):controls['forfeit']={'allowed':False}
     return {
         "server_time": utc_now(), "api_version": API_VERSION,
         "tournament": {
@@ -1707,7 +1721,7 @@ def live_payload() -> dict[str, Any]:
             "team_mode": effective_team_mode(tournament.get("game_version"),extra.get("team_mode") or "clubs"),
             "real_helper_available": real_helper_available(tournament.get("game_version"),extra.get("team_mode") or "clubs"),
             "player_count": int(meta.get("player_count") or tournament.get("player_count") or 0),
-            "format_key": fmt, "format_label": FORMAT_LABELS.get(fmt, fmt), "format_matches": FORMAT_MATCH_COUNTS.get(fmt, ""),
+            "format_key": fmt, "format_label": "Dwumecz 1 vs 1" if extra.get("two_leg") else FORMAT_LABELS.get(fmt, fmt), "format_matches": "2 mecze" if extra.get("two_leg") else FORMAT_MATCH_COUNTS.get(fmt, ""),
             "created_at": tournament.get("created_at"), "completed_at": tournament.get("completed_at"),
             "players": [{"player_id":p.get("player_id"),"name":p.get("name"),"team":p.get("team"),"group_name":p.get("group_name")} for p in (bundle.get("players") or [])],
             "current_match": current_clean,
@@ -1803,7 +1817,7 @@ def create_duel(payload: CreateDuelPayload) -> dict[str, Any]:
     current=db.current_tournament()
     if current and str(current.get("status") or "") == "active": raise HTTPException(409,"Najpierw zakończ albo zresetuj bieżący FIFA Night.")
     if current: db.start_new()
-    try: tid=db.create_duel(payload.player_names,payload.team_names,False,float(payload.stake_per_player),payload.cash_flags or None,payload.game_version,db.team_mode_setting())
+    try: tid=db.create_duel(payload.player_names,payload.team_names,False,float(payload.stake_per_player),payload.cash_flags or None,payload.game_version,db.team_mode_setting(),two_leg=payload.two_leg)
     except ValueError as exc: raise HTTPException(422,str(exc)) from exc
     return {"id":tid,"live":live_payload()}
 
@@ -1955,7 +1969,7 @@ def start_new_tournament(tournament_id: str) -> dict[str, Any]:
 
 @app.get("/api/v1/stats/players")
 def get_player_stats() -> dict[str, Any]:
-    return {"players": db.all_time_stats(), "elo_ranking":db.elo_ranking(), "server_time": utc_now()}
+    return {"players": db.all_time_stats(), "elo_ranking":db.elo_ranking(),"belt_holder_id":db.belt_state().get("holder_id"), "server_time": utc_now()}
 
 
 @app.get("/api/v1/stats/badges")
@@ -1990,6 +2004,20 @@ def get_scorer_stats() -> dict[str, Any]:
 def get_finance_tournaments() -> dict[str, Any]:
     data = get_finance_stats()
     return {"items": data.get("tournaments") or [], "ranking": data.get("ranking") or [], "jackpot_cents": data.get("jackpot_cents") or 0}
+
+
+@app.get("/api/v1/stats/belt")
+def get_belt():
+    return db.belt_state()
+
+
+@app.get("/api/v1/stats/compare/{first}/{second}")
+def compare_players(first: str, second: str):
+    from rivalry import comparison_rows
+    if first==second:raise HTTPException(422,"Wybierz dwóch różnych graczy.")
+    a,b=db.player_profile(first),db.player_profile(second)
+    if not a or not b:raise HTTPException(404,"Nie znaleziono gracza.")
+    return {'a':a,'b':b,'rows':comparison_rows(db,a,b)}
 
 
 @app.get("/api/v1/players/{player_id}")
@@ -2379,7 +2407,7 @@ def get_history(include_tests: bool = Query(default=False)) -> dict[str, Any]:
     for row in db.completed_tournaments(include_tests=bool(include_tests),limit=500):
         item=dict(row)
         fmt=str(item.get("format_key") or "")
-        item["format_label"]=FORMAT_LABELS.get(fmt,fmt)
+        item["format_label"]="Dwumecz 1 vs 1" if item.get("two_leg") else FORMAT_LABELS.get(fmt,fmt)
         item["unfinished"]=str(item.get("status") or "")=="abandoned"
         item["is_duel"]=fmt=="duel1v1"
         items.append(item)
@@ -2418,11 +2446,11 @@ def get_history_detail(tournament_id: str) -> dict[str, Any]:
     except Exception:milestones=[]
     tournament_payload=dict(t)
     tournament_payload["unfinished"]=str(tournament_payload.get("status") or "")=="abandoned"
-    tournament_payload["format_label"]=FORMAT_LABELS.get(fmt,fmt)
+    tournament_payload["format_label"]="Dwumecz 1 vs 1" if row.get("two_leg") else FORMAT_LABELS.get(fmt,fmt)
     archive_payload=dict(row)
     archive_payload["unfinished"]=str(archive_payload.get("status") or "")=="abandoned"
-    archive_payload["format_label"]=FORMAT_LABELS.get(fmt,fmt)
-    return {"archive":archive_payload,"tournament":tournament_payload,"meta":b.get("meta") or {},"players":b.get("players") or [],"matches":detailed,"standings":standings,"summary":summary,"finance":finance,"achievements":unlocked,"milestones":milestones,"format_label":FORMAT_LABELS.get(fmt,fmt)}
+    archive_payload["format_label"]=tournament_payload["format_label"]
+    return {"archive":archive_payload,"tournament":tournament_payload,"meta":b.get("meta") or {},"players":b.get("players") or [],"matches":detailed,"standings":standings,"summary":summary,"finance":finance,"achievements":unlocked,"milestones":milestones,"format_label":tournament_payload["format_label"]}
 
 
 @app.delete("/api/v1/history/{tournament_id}")

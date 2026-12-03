@@ -1,4 +1,5 @@
 from __future__ import annotations
+from rivalry import belt_replay, match_preview, competition_rows, duel_outcome
 
 from collections import defaultdict
 from player_ratings import replay_elo, player_dna, pressure_observations, dna_reference
@@ -78,7 +79,7 @@ AWARD_PRIORITY_GROUPS = [
 AWARD_DISPLAY_ORDER = [key for _, _, keys in AWARD_PRIORITY_GROUPS for key in keys]
 CLASSIFICATION_DISPLAY_ORDER = [
     "duel", "wildcards", "regular", "sharpest", "first_goals", "nerve_king",
-    "clinical", "possession_king", "dominator", "match_thief",
+    "clinical", "possession_king", "dominator", "match_thief", "upset_king", "elo_form", "belt_king",
 ]
 DIRECT_PLAYER_AWARD_KEYS = {
     "player_year", "offensive", "defense", "clutch", "comeback_king", "late_king",
@@ -1307,7 +1308,7 @@ class Database:
         """
         game_version=normalize_game_version(game_version)
         rows=self._fetchall(conn,"""
-            SELECT htp.team AS home_team,atp.team AS away_team,m.home_score,m.away_score,m.stage,fm.format_key,
+            SELECT CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team,m.home_score,m.away_score,m.stage,fm.format_key,
                    COALESCE(m.played_at,t.completed_at,t.created_at) AS rating_date
             FROM matches m JOIN tournaments t ON t.id=m.tournament_id
             LEFT JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
@@ -1386,7 +1387,7 @@ class Database:
             ratings=self._live_team_ratings_conn(conn,game_version)
             stats=self.team_stats() if False else None
             rows=self._fetchall(conn,"""
-                SELECT htp.team AS home_team,atp.team AS away_team,m.home_score,m.away_score,m.stage,fm.format_key
+                SELECT CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team,m.home_score,m.away_score,m.stage,fm.format_key
                 FROM matches m JOIN tournaments t ON t.id=m.tournament_id
                 LEFT JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
                 LEFT JOIN tournament_players htp ON htp.tournament_id=m.tournament_id AND htp.player_id=m.home_player_id
@@ -1548,7 +1549,7 @@ class Database:
             return {"player_id":player_id,"name":prow.get("name") or "?","team":REAL_HELPER_TEAM}
 
     def create_duel(self, player_names: list[str], team_names: list[str], is_test: bool = False, stake_per_player: float = 0.0,
-                    cash_flags: list[bool] | None = None, game_version: str = "FC26", team_mode: str | None = None) -> str:
+                    cash_flags: list[bool] | None = None, game_version: str = "FC26", team_mode: str | None = None, two_leg: bool = False) -> str:
         # 1 vs 1 is always an official match. Keep the is_test argument only for
         # backwards compatibility with older callers/API payloads.
         is_test=False
@@ -1575,6 +1576,7 @@ class Database:
                     raise ValueError("Real Madryt jako pomoc jest dostępny tylko dla gracza z „Gra za kasę = NIE”.")
                 teams[i]=REAL_HELPER_TEAM
         norms=[self._norm_team_name(x) for x in teams]
+        if two_leg and real_helper_available(game_version,team_mode) and self._norm_team_name(REAL_HELPER_TEAM) in norms: raise ValueError("W dwumeczu pomoc Real Madryt nie jest dostępna — obaj gracze zmieniają drużyny.")
         if norms[0]==norms[1]: raise ValueError("W meczu 1 vs 1 wybierz dwie różne drużyny.")
         # If either player opts out, the duel is automatically free. No one-sided stake.
         effective_stake=float(stake_per_player or 0) if all(bool(x) for x in flags) else 0.0
@@ -1586,7 +1588,7 @@ class Database:
                         if self._norm_team_name(t)==self._norm_team_name(REAL_HELPER_TEAM)
                         and real_helper_available(game_version,team_mode)]
             extra={"stake_per_player":self._stake_cents(effective_stake)/100,"cash_player_ids":pids if effective_stake>0 else [],
-                   "cash_player_names":clean if effective_stake>0 else [],"is_duel":True,"game_version":game_version,
+                   "cash_player_names":clean if effective_stake>0 else [],"is_duel":True,"two_leg":bool(two_leg),"game_version":game_version,
                    "team_mode":team_mode,"real_helper_player_ids":helper_ids,
                    "fc27_real_banned":bool(real_banned)}
             self._setting_set_conn(conn,CURRENT_KEY,tid); self._setting_set_conn(conn,LAST_STAKE_KEY,f"{extra['stake_per_player']:.2f}")
@@ -2104,13 +2106,16 @@ class Database:
             self._publish_live_event_conn(conn,tid,"tournament_start",{"format_key":meta["format_key"]})
 
     def _matches_conn(self, conn, tid: str) -> list[dict]:
-        rows=self._fetchall(conn, """SELECT m.*, hp.name home_name, ap.name away_name, htp.team home_team, atp.team away_team,
+        rows=self._fetchall(conn, """SELECT m.*, hp.name home_name, ap.name away_name, CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team,
                    fms.home_source, fms.away_source
             FROM matches m LEFT JOIN players hp ON hp.id=m.home_player_id LEFT JOIN players ap ON ap.id=m.away_player_id
             LEFT JOIN tournament_players htp ON htp.tournament_id=m.tournament_id AND htp.player_id=m.home_player_id
             LEFT JOIN tournament_players atp ON atp.tournament_id=m.tournament_id AND atp.player_id=m.away_player_id
             LEFT JOIN flex_match_sources fms ON fms.tournament_id=m.tournament_id AND fms.match_no=m.match_no
             WHERE m.tournament_id=? ORDER BY m.match_no""", (tid,))
+        if rows and rows[0].get('stage')=='DUEL_LEG1' and len(rows)==2:
+            first=rows[0];rows[1]['aggregate_offset']=(int(first['home_score'])-int(first['away_score'])) if first.get('home_score') is not None else None
+            rows[1]['first_leg_home_score']=first.get('home_score');rows[1]['first_leg_away_score']=first.get('away_score')
         # Keep the *drawn* route visible even before a symbolic W/L source resolves.
         # This is what makes the bracket match the phone/TV draw instead of falling
         # back to a generic static description such as "czeka na rozstrzygnięcie".
@@ -3483,7 +3488,7 @@ class Database:
             row=self._fetchone(conn,"""
                 SELECT m.*,fm.format_key,t.game_version,
                        hp.name AS home_player_name,ap.name AS away_player_name,
-                       htp.team AS home_team,atp.team AS away_team
+                       CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team
                 FROM matches m
                 JOIN tournaments t ON t.id=m.tournament_id
                 JOIN flex_tournament_meta fm ON fm.tournament_id=m.tournament_id
@@ -3977,7 +3982,7 @@ class Database:
         return out
 
     def _official_matches_conn(self, conn, exclude_tid: str | None = None) -> list[dict]:
-        sql="""SELECT m.*,t.completed_at,t.created_at,t.game_version,fm.format_key,hp.name home_name,ap.name away_name,htp.team home_team,atp.team away_team
+        sql="""SELECT m.*,t.completed_at,t.created_at,t.game_version,fm.format_key,hp.name home_name,ap.name away_name,CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team
             FROM matches m JOIN tournaments t ON t.id=m.tournament_id
             LEFT JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
             LEFT JOIN players hp ON hp.id=m.home_player_id LEFT JOIN players ap ON ap.id=m.away_player_id
@@ -4521,6 +4526,7 @@ class Database:
             no=int(m.get("match_no") or 0)
             return (rank.get(no,10_000+no),no)
         ready=[m for m in matches if m.get("home_player_id") and m.get("away_player_id") and m.get("home_score") is None and str(m.get("match_status") or "pending")!="skipped"]
+        if extra.get("two_leg"): return sorted(ready,key=lambda m:int(m["match_no"]))[:1]
         forced_no=int(extra.get("manual_next_match_no") or 0)
         forced=next((m for m in ready if int(m.get("match_no") or 0)==forced_no),None)
         if not extra.get("smart_scheduler") or len(ready)<=1:
@@ -4853,6 +4859,7 @@ class Database:
                 raise ValueError("Ten mecz nie ma jeszcze ustalonych obu graczy.")
             if m.get("home_score") is not None or str(m.get("match_status") or "pending")!="pending":
                 raise ValueError("Ten mecz jest już rozstrzygnięty.")
+            if m.get("stage") in ("DUEL_LEG1","DUEL_LEG2"):raise ValueError("Dwumecz można anulować, ale nie rozstrzygać walkowerem.")
             loser=str(forfeiting_player_id or "")
             home=str(m.get("home_player_id") or ""); away=str(m.get("away_player_id") or "")
             if loser not in (home,away):
@@ -4893,7 +4900,13 @@ class Database:
                 raise ValueError("Zwycięzca Winners Bracket zaczyna finał od 1:0.")
 
             swiss_round = str(m.get("stage") or "").startswith("SWISS_")
-            knockout = m["stage"] not in ("GROUP","LEAGUE") and not swiss_round
+            leg=m["stage"] in ("DUEL_LEG1","DUEL_LEG2")
+            aggregate_tie=False
+            if m["stage"]=="DUEL_LEG2":
+                first=self._fetchone(conn,"SELECT * FROM matches WHERE tournament_id=? AND match_no=1",(tid,))
+                if not first or first.get("home_score") is None:raise ValueError("Najpierw zapisz pierwszy mecz.")
+                aggregate_tie=first['home_score']+hs==first['away_score']+ass
+            knockout = m["stage"] not in ("GROUP","LEAGUE") and not swiss_round and not leg
             group_decider = self._group_match_tiebreak_context_conn(conn,tid,int(match_no)) if m["stage"]=="GROUP" else {"required":False}
             group_shootout = bool(group_decider.get("required"))
             penalties_supplied = hp is not None or ap is not None
@@ -4901,9 +4914,9 @@ class Database:
                 raise ValueError("Podaj wynik karnych dla obu stron albo usuń karne.")
             if penalties_supplied and swiss_round:
                 raise ValueError("W rundach Swiss nie ma dogrywki ani karnych — remis daje po 1 punkcie.")
-            if penalties_supplied and not knockout and not group_shootout:
+            if penalties_supplied and not knockout and not group_shootout and not aggregate_tie:
                 raise ValueError("Rzuty karne są dozwolone tylko w fazie pucharowej albo w ostatnim meczu grupy rozstrzygającym awans.")
-            if penalties_supplied and hs!=ass:
+            if penalties_supplied and hs!=ass and not aggregate_tie:
                 raise ValueError("Rzuty karne można zapisać tylko przy remisie w meczu.")
             if penalties_supplied and hp==ap:
                 raise ValueError("Wynik rzutów karnych nie może być remisowy.")
@@ -4912,8 +4925,9 @@ class Database:
             if group_shootout and hs==ass and not penalties_supplied:
                 raise ValueError("Ten remis decyduje o awansie. Dograj dogrywkę, a jeśli nadal jest remis — podaj wynik karnych.")
 
-            winner=winner_from_result(hs,ass,m["home_player_id"],m["away_player_id"],hp,ap)
-            teams=self._fetchone(conn,"""SELECT htp.team AS home_team,atp.team AS away_team
+            if aggregate_tie and not penalties_supplied:raise ValueError("Remis w dwumeczu wymaga karnych.")
+            winner=winner_from_result(hs,ass,m["home_player_id"],m["away_player_id"],None if leg else hp,None if leg else ap)
+            teams=self._fetchone(conn,"""SELECT CASE WHEN mm.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN mm.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team
                 FROM matches mm
                 LEFT JOIN tournament_players htp ON htp.tournament_id=mm.tournament_id AND htp.player_id=mm.home_player_id
                 LEFT JOIN tournament_players atp ON atp.tournament_id=mm.tournament_id AND atp.player_id=mm.away_player_id
@@ -4985,7 +4999,7 @@ class Database:
             return
         rows=self._fetchall(conn,"SELECT * FROM matches WHERE tournament_id=? ORDER BY match_no",(tid,)); mm={int(m["match_no"]):m for m in rows}
         champion=None
-        if fmt=="duel1v1": champion=mm[1].get("winner_player_id")
+        if fmt=="duel1v1": champion=duel_outcome(mm.get(1),mm.get(2)) if mm[1].get("stage")=="DUEL_LEG1" else mm[1].get("winner_player_id")
         elif fmt=="league3_final": champion=mm[4].get("winner_player_id")
         elif fmt=="league4_final": champion=mm[7].get("winner_player_id")
         elif fmt=="double4": champion=mm[6].get("winner_player_id")
@@ -5341,7 +5355,7 @@ class Database:
             numbers={str(r["id"]):i+1 for i,r in enumerate(official)}
             where="WHERE t.status IN ('completed','abandoned')" if include_tests else "WHERE t.status IN ('completed','abandoned') AND t.is_test=0"
             rows=self._fetchall(conn,f"""SELECT t.id,t.status,t.created_at,t.completed_at,t.is_test,t.game_version,t.champion_player_id,p.name champion_name,
-                    fm.player_count,fm.format_key
+                    fm.player_count,fm.format_key,fm.extra_json
                 FROM tournaments t
                 JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
                 LEFT JOIN players p ON p.id=t.champion_player_id
@@ -5350,19 +5364,19 @@ class Database:
                 LIMIT {limit}""")
         out=[]
         for r in rows:
-            item=dict(r);item["official_no"]=numbers.get(str(r.get("id")));out.append(item)
+            item=dict(r);item["two_leg"]=bool(json.loads(item.pop("extra_json",None) or "{}").get("two_leg"));item["official_no"]=numbers.get(str(r.get("id")));out.append(item)
         return out
 
     def archived_tournament(self, tid: str) -> dict | None:
         """Exact archive lookup, including entries older than the list's display limit."""
         with self.connect() as conn:
             row=self._fetchone(conn,"""SELECT t.id,t.status,t.created_at,t.completed_at,t.is_test,t.game_version,t.champion_player_id,p.name champion_name,
-                    fm.player_count,fm.format_key
+                    fm.player_count,fm.format_key,fm.extra_json
                 FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
                 LEFT JOIN players p ON p.id=t.champion_player_id
                 WHERE t.id=? AND t.status IN ('completed','abandoned')""",(tid,))
             if not row:return None
-            row=dict(row);row['official_no']=None
+            row=dict(row);row['two_leg']=bool(json.loads(row.pop('extra_json',None) or '{}').get('two_leg'));row['official_no']=None
             if not int(row.get('is_test') or 0) and row.get('format_key')!='duel1v1':
                 official=self._fetchall(conn,"""SELECT t.id FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
                     WHERE t.status IN ('completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
@@ -5494,6 +5508,40 @@ class Database:
         out.sort(key=lambda x:(x["titles"],x["w"],x["win_pct"],x["gd"]),reverse=True)
         return out
 
+    def belt_state(self, matches=None) -> dict:
+        with self.connect() as conn:
+            if matches is None:matches=self._official_matches_conn(conn)
+            seed=self._fetchone(conn,"""SELECT t.id,t.champion_player_id,t.completed_at,t.created_at,p.name FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id JOIN players p ON p.id=t.champion_player_id WHERE t.is_test=0 AND t.status='completed' AND fm.format_key<>'duel1v1' ORDER BY COALESCE(t.completed_at,t.created_at),t.id LIMIT 1""")
+            # Number archived official FIFA Nights exactly like profiles/history. Duels
+            # have no FIFA Night number; live tournaments are not numbered prematurely.
+            archived=self._fetchall(conn,"""SELECT t.id FROM tournaments t JOIN flex_tournament_meta fm ON fm.tournament_id=t.id
+                WHERE t.status IN ('completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
+                ORDER BY COALESCE(t.completed_at,t.created_at),t.created_at,t.id""")
+        result=belt_replay(matches,seed,self._result_for_player)
+        official_numbers={str(row['id']):i for i,row in enumerate(archived,1)}
+        for item in result['history']:
+            tid=str(item['tournament_id'])
+            item['event_context']=('1 VS 1 · Dwumecz' if item['duel'] else '1 VS 1') if item.get('format_key')=='duel1v1' else (f'FIFA Night #{official_numbers[tid]}' if tid in official_numbers else 'FIFA Night (w toku)')
+        if seed:seed['official_no']=official_numbers.get(str(seed['id']))
+        return result
+
+    def player_belt(self, pid, matches=None):
+        b=self.belt_state(matches)
+        return {**b['players'].get(pid,{'captures':0,'defenses':0,'best_streak':0,'matches':0}), 'current':b['holder_id']==pid,'streak':b['streak'] if b['holder_id']==pid else 0,'history':[m for m in b['history'] if pid in (m['home_id'],m['away_id'])]}
+
+    def competition_preview(self, matches):
+        with self.connect() as conn:official=self._official_matches_conn(conn)
+        ratings,changes,_=replay_elo(official,self._result_for_player)
+        belt=self.belt_state(official)
+        out=[]
+        for m in matches:
+            if m.get('home_score') is not None and m.get('tournament_id') and m.get('match_no') is not None:
+                key=(str(m['tournament_id']),int(m['match_no']))
+                h=changes.get((*key,m.get('home_player_id')));a=changes.get((*key,m.get('away_player_id')))
+                out.append({'home_elo':round(h['elo']), 'away_elo':round(a['elo']), 'home_delta':round(h['delta'],1), 'away_delta':round(a['delta'],1)} if h and a else None)
+            else:out.append(match_preview(ratings,belt,m))
+        return out
+
     def elo_ranking(self) -> list[dict]:
         with self.connect() as conn:
             matches=self._official_matches_conn(conn)
@@ -5593,10 +5641,11 @@ class Database:
             score=f"{m['home_score']}:{m['away_score']}"
             player_score=f"{m['home_score']}:{m['away_score']}" if home else f"{m['away_score']}:{m['home_score']}"
             if m.get("home_penalties") is not None and m.get("away_penalties") is not None:
-                score+=f" (k. {m['home_penalties']}:{m['away_penalties']})"
-                player_score+=(f" (k. {m['home_penalties']}:{m['away_penalties']})" if home else f" (k. {m['away_penalties']}:{m['home_penalties']})")
+                pen_label="k. dwumeczu" if m.get("stage")=="DUEL_LEG2" else "k."
+                score+=f" ({pen_label} {m['home_penalties']}:{m['away_penalties']})"
+                player_score+=(f" ({pen_label} {m['home_penalties']}:{m['away_penalties']})" if home else f" ({pen_label} {m['away_penalties']}:{m['home_penalties']})")
             tid=str(m.get("tournament_id") or "");match_no=int(m.get("match_no") or 0);fmt=str(m.get("format_key") or "")
-            event_context="1 VS 1" if fmt=="duel1v1" else (f"FIFA Night #{official_numbers[tid]}" if tid in official_numbers else "FIFA Night (w toku)")
+            event_context=("1 VS 1 · Dwumecz" if str(m.get("stage")).startswith("DUEL_LEG") else "1 VS 1") if fmt=="duel1v1" else (f"FIFA Night #{official_numbers[tid]}" if tid in official_numbers else "FIFA Night (w toku)")
             summary_detail=None
             stats=summary_by_match.get((tid,match_no)) or {}
             if isinstance(stats,dict) and bool(stats.get("usable_for_awards")):
@@ -5711,7 +5760,7 @@ class Database:
                     if e.get('credited_player_id') in (m.get('home_player_id'),m.get('away_player_id')) else None) for e in goals]
             hp,ap=m.get('home_penalties'),m.get('away_penalties')
             shootout=None
-            if gf==ga and hp is not None and ap is not None and hp!=ap:
+            if m.get("stage")!="DUEL_LEG2" and gf==ga and hp is not None and ap is not None and hp!=ap:
                 shootout='W' if (hp>ap)==(m.get('home_player_id')==pid) else 'L'
             decisive=(m.get('format_key')!='duel1v1' and m.get('stage') in
                       {'QF','BARRAGE','SF','LB','LB_FINAL','WB_FINAL','FINAL','RESET_FINAL','FINAL3'})
@@ -5728,7 +5777,7 @@ class Database:
                 "matches":n,**{k:row[k] for k in ("w","d","l","gf","ga")},
                 "win_pct":round(100*row["w"]/n,1) if n else None,"goals_per_match":round(row["gf"]/n,2) if n else None,
                 "xg_per_match":round(sum(row["xg"])/len(row["xg"]),2) if row["xg"] else None,"elo":elo_tournaments.get((tid0,pid))})
-        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1],"elo":elo,"player_dna":player_dna(dna_samples,rating_reference)}
+        return {**base,"form":last_results,"teams":team_rows,"most_frequent":frequent,"nemesis":nemesis,"favorite":favorite,"history":history[-15:][::-1],"advanced_stats":advanced_stats,"tournament_history":career[::-1],"elo":elo,"player_dna":player_dna(dna_samples,rating_reference),"belt":self.player_belt(pid,matches)}
 
 
     def player_award_wins(self, player_id: str) -> list[dict]:
@@ -6055,8 +6104,9 @@ class Database:
                     clean_streak[pid]=clean_streak[pid]+1 if ga==0 else 0
                 pr["max_win_streak"]=max(pr["max_win_streak"],win_streak[pid]);pr["max_clean_streak"]=max(pr["max_clean_streak"],clean_streak[pid])
                 if clean_streak[pid]>=3: award(pid,"wall",when,tid,no,"3 czyste konta z rzędu")
-                if result=="W" and m.get("home_penalties") is not None and m.get("away_penalties") is not None:
-                    pr["pen_wins"]+=1;award(pid,"ice_cold",when,tid,no,"")
+                if m.get("home_penalties") is not None and m.get("away_penalties") is not None and int(m["home_penalties"])!=int(m["away_penalties"]):
+                    pen_winner=m["home_player_id"] if int(m["home_penalties"])>int(m["away_penalties"]) else m["away_player_id"]
+                    if pid==pen_winner:pr["pen_wins"]+=1;award(pid,"ice_cold",when,tid,no,"")
 
             # H2H streak/history achievements are updated only by the two players'
             # direct meetings. Matches against anybody else do not interrupt them.
@@ -7427,7 +7477,7 @@ class Database:
                 return {"year":year,"season":season_scope,"categories":[],"overview":{"tournaments":0,"duels":0,"matches":0,"goals":0,"players":0},"selections":self.award_selections(year),"nomination_summary":[]}
             tids=[str(x["id"]) for x in events]; q=','.join('?' for _ in tids)
             matches=self._fetchall(conn,f"""SELECT m.*,t.completed_at,t.created_at,hp.name home_name,ap.name away_name,
-                htp.team home_team,atp.team away_team
+                CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team
                 FROM matches m JOIN tournaments t ON t.id=m.tournament_id
                 LEFT JOIN players hp ON hp.id=m.home_player_id LEFT JOIN players ap ON ap.id=m.away_player_id
                 LEFT JOIN tournament_players htp ON htp.tournament_id=m.tournament_id AND htp.player_id=m.home_player_id
@@ -8478,10 +8528,13 @@ class Database:
         add("finance","🦈 Rekin Finansowy","Kto najlepiej wyszedł na FIFA Night w złotówkach? Na drugim końcu czeka honorowy Sponsor wieczorów.",fin_items,secondary=sponsor)
         # duel king
         dv=defaultdict(lambda:{"m":0,"w":0,"gf":0,"ga":0})
-        for m in matches:
-            if str(m["tournament_id"]) not in duel_ids:continue
-            for pid,gf,ga in ((str(m["home_player_id"]),int(m["home_score"]),int(m["away_score"])),(str(m["away_player_id"]),int(m["away_score"]),int(m["home_score"]))):
-                dv[pid]["m"]+=1;dv[pid]["gf"]+=gf;dv[pid]["ga"]+=ga;dv[pid]["w"]+=int(m.get("winner_player_id")==pid)
+        for tid in duel_ids:
+            event=event_by[tid];legs=[m for m in matches if str(m['tournament_id'])==tid]
+            if event.get('status')!='completed' or not legs:continue
+            for pid in (legs[0]['home_player_id'],legs[0]['away_player_id']):
+                v=dv[pid];v['m']+=1;v['w']+=int(event.get('champion_player_id')==pid)
+                for m in legs:
+                    h=m['home_player_id']==pid;v['gf']+=int(m['home_score'] if h else m['away_score']);v['ga']+=int(m['away_score'] if h else m['home_score'])
         items=[cand(pid,v["w"]/v["m"]*100+v["w"]*3+(v["gf"]-v["ga"])/v["m"]*2,f"{v['w']}/{v['m']} W • bilans {v['gf']}:{v['ga']}") for pid,v in dv.items() if v["m"]>=5]
         add("duel","⚔️ Król 1 vs 1","Bez grup i drabinki — czysta rywalizacja jeden na jednego.",items,award=False)
         # non-individual categories
@@ -8617,6 +8670,9 @@ class Database:
                   "players":len({str(r["player_id"]) for r in tps}),"titles":len(completed_tournament_ids),"top_player":(cats[0]["candidates"][0]["name"] if cats and cats[0]["candidates"] else None),
                   "top_team":(next((c for c in cats if c["key"]=="team_best"),{}).get("candidates") or [{}])[0].get("name") if teamitems else None}
         award_order={key:i for i,key in enumerate(AWARD_DISPLAY_ORDER)}
+        with self.connect() as conn:all_official=self._official_matches_conn(conn)
+        for key,title,desc,candidates in competition_rows(all_official,self.belt_state(all_official),self._result_for_player,set(tids)):
+            add(key,title,desc,candidates,award=False)
         classification_order={key:i for i,key in enumerate(CLASSIFICATION_DISPLAY_ORDER)}
         cats.sort(
             key=lambda c:(
@@ -8671,9 +8727,13 @@ class Database:
             elif raw_ass>raw_hs: stats[a]["w"]+=1; stats[h]["l"]+=1
             else:
                 stats[h]["d"]+=1; stats[a]["d"]+=1
-                if m.get("winner_player_id"): stats[m["winner_player_id"]]["pen_wins"]+=1
-            if tid not in tournament_ids and m.get("winner_player_id"):
-                stats[m["winner_player_id"]]["duel_wins"]+=1
+                if m.get("winner_player_id") and m.get("stage")!="DUEL_LEG2": stats[m["winner_player_id"]]["pen_wins"]+=1
+            if m.get("stage")=="DUEL_LEG2" and m.get("home_penalties") is not None and m.get("away_penalties") is not None:
+                if m["home_penalties"]!=m["away_penalties"]:stats[h if m["home_penalties"]>m["away_penalties"] else a]["pen_wins"]+=1
+            # Duel victories are counted once per completed event.
+        for t in events:
+            if str(t["id"]) not in tournament_ids and t.get("status")=="completed" and t.get("champion_player_id"):
+                stats[t["champion_player_id"]]["duel_wins"]+=1
         out=[]
         for pid,v in stats.items():
             played=v["w"]+v["d"]+v["l"]

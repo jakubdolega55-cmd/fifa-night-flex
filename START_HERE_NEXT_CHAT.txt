@@ -1,7 +1,7 @@
-FIFA NIGHT FLEX — R40 / Android V16
+FIFA NIGHT FLEX — R41 / Android V16
 
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-01_R40.md
-Checkpoint: CHECKPOINT_2026-12-01_UI_CLEANUP_DNA_STYLES_R40.md
-Wdrożenie i backup: BACKUP_AND_RELEASE_R36.md
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-03_R41.md
+Checkpoint: CHECKPOINT_2026-12-03_COMPETITION_R41.md
+Wdrożenie i backup: BACKUP_AND_RELEASE_R36.md + checkpoint R41
 Testy: TEST_STATUS.txt
-Nie dodawać H2H, Wrapped, alertów, Hall of Fame ani draftu. Nie zmieniać zasad losowania i odznak.
+Nie dodawać Underdogs, Quick Cup, H2H, Wrapped, alertów, Hall of Fame ani draftu. Nie zmieniać zasad losowania, odznak i DNA.
