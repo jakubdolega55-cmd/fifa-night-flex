@@ -3,6 +3,8 @@ import {File as ExpoFile} from 'expo-file-system';
 import {fetch as expoFetch} from 'expo/fetch';
 import {deleteStoredItem,getStoredItem,setStoredItem} from './storage';
 import {LiveResponse, SetupResponse} from './types';
+import {cachedRead,clearReadCache,beginWrite,endWrite} from './readCache';
+export {clearReadCache};
 
 const TOKEN_KEY = 'fifa-night-controller-token-v1';
 const rawBaseUrl = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS==='web' ? 'https://fifa-night-api.onrender.com' : '');
@@ -14,14 +16,24 @@ async function tokenHeader(): Promise<Record<string,string>> {
 }
 
 async function jsonRequest<T>(path:string, init:RequestInit={}):Promise<T> {
-  if (!API_URL) throw new Error('Brak EXPO_PUBLIC_API_URL.');
-  const auth = await tokenHeader();
-  const headers:Record<string,string> = {'Content-Type':'application/json', ...auth, ...((init.headers as Record<string,string>) ?? {})};
-  const r = await fetch(`${API_URL}${path}`, {...init, headers});
-  let data:any = null;
-  try { data = await r.json(); } catch {}
-  if (!r.ok) throw new Error(data?.detail ?? `Błąd API (${r.status})`);
-  return data as T;
+  if (!API_URL) throw new Error('Brak EXPO_PUBLIC_API_URL. Uzupełnij adres API.');
+  const method=(init.method||'GET').toUpperCase(), write=method!=='GET';
+  if(write)beginWrite();
+  try {
+    const auth = await tokenHeader();
+    const headers:Record<string,string> = {'Content-Type':'application/json', ...auth, ...((init.headers as Record<string,string>) ?? {})};
+    const run=async()=>{
+      const r=await fetch(`${API_URL}${path}`, {...init,headers});
+      let data:any=null;
+      try{data=await r.json();}catch{}
+      if(!r.ok)throw new Error(data?.detail??`Błąd API (${r.status})`);
+      return data as T;
+    };
+    // Only public read-only aggregates. History, finance/settlement, LIVE, Gala
+    // and auth remain uncached, as do all writes and match/AI operations.
+    const cacheable=!write&&(/^(\/api\/v1\/(stats\/|players\/|awards-season\/))/.test(path)||path==='/api/v1/milestones');
+    return await (cacheable?cachedRead(`${auth.Authorization||''}:${path}`,run):run());
+  }finally{if(write)endWrite();}
 }
 
 async function formRequest<T>(path:string, form:FormData):Promise<T> {
@@ -159,7 +171,7 @@ export const api = {
   me:()=>jsonRequest<any>('/api/v1/auth/me'),
   setTeamMode:(team_mode:string)=>jsonRequest<any>('/api/v1/settings/team-mode',{method:'POST',body:JSON.stringify({team_mode})}),
   setFc27RealBan:(enabled:boolean)=>jsonRequest<any>('/api/v1/settings/fc27-real-ban',{method:'POST',body:JSON.stringify({enabled})}),
-  logout:()=>deleteStoredItem(TOKEN_KEY),
+  logout:async()=>{clearReadCache();return deleteStoredItem(TOKEN_KEY);},
   hasToken:async()=>Boolean(await getStoredItem(TOKEN_KEY)),
   token:()=>getStoredItem(TOKEN_KEY),
 };

@@ -22,7 +22,7 @@ function CategoryCards({categories,award}:{categories:any[];award:boolean}){
 
 function AwardsSeason({seasonNo,mode}:{seasonNo:number;mode:'awards'|'classifications'}){
   const [d,setD]=useState<any>(null),[err,setErr]=useState('');
-  useEffect(()=>{setD(null);setErr('');api.awardsSeason(seasonNo).then(setD).catch(x=>setErr(x.message))},[seasonNo]);
+  useEffect(()=>{let alive=true;setD(null);setErr('');api.awardsSeason(seasonNo).then(x=>{if(alive)setD(x)}).catch(x=>{if(alive)setErr(x.message)});return()=>{alive=false}},[seasonNo]);
   const png=async(which:'awards'|'season',action:'save'|'share')=>{try{await getPng(which==='awards'?`/api/v1/exports/season/${seasonNo}/awards.png`:`/api/v1/exports/season/${seasonNo}/summary.png`,which==='awards'?`fifa-night-awards-sezon-${seasonNo}.png`:`fifa-night-sezon-${seasonNo}.png`,action)}catch(e:any){Alert.alert('Błąd',e.message)}};
   const cats=(d?.categories||[]).filter((c:any)=>mode==='awards'?c.award!==false:c.award===false);
   return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{d?<>
@@ -70,12 +70,12 @@ function Milestones(){
   </>:<Text style={s.reason}>Ładowanie…</Text>}</View>;
 }
 
-export default function AwardsScreen({controller=false}:{controller?:boolean}){
+export default function AwardsScreen({controller=false,revision=0}:{controller?:boolean;revision?:number}){
   const [mode,setMode]=useState<Mode>('awards');
   const [seasonNo,setSeasonNo]=useState<number|null>(null),[currentSeasonNo,setCurrentSeasonNo]=useState(1),[seasonErr,setSeasonErr]=useState('');
-  const [galaVisible,setGalaVisible]=useState(false);
-  useEffect(()=>{let alive=true;api.awardsSeasons().then(x=>{if(!alive)return;const n=Number(x?.current?.season_no||1);setCurrentSeasonNo(n);setSeasonNo(v=>v??n)}).catch((e:any)=>{if(alive)setSeasonErr(e?.message||String(e))});return()=>{alive=false}},[]);
-  useEffect(()=>{let alive=true;if(!controller||seasonNo==null||seasonNo!==currentSeasonNo){setGalaVisible(false);return()=>{alive=false}};api.galaSeason(seasonNo).then(x=>{if(alive)setGalaVisible(!!x.available)}).catch(()=>{if(alive)setGalaVisible(false)});return()=>{alive=false}},[controller,seasonNo,currentSeasonNo]);
+  const [galaNavAllowed,setGalaNavAllowed]=useState(false);
+  const galaVisible=controller&&seasonNo===currentSeasonNo&&galaNavAllowed;
+  useEffect(()=>{let alive=true;api.awardsSeasons().then(x=>{if(!alive)return;const n=Number(x?.current?.season_no||1);setCurrentSeasonNo(n);setSeasonNo(v=>v??n);setGalaNavAllowed(!!x.gala_nav_visible)}).catch((e:any)=>{if(alive)setSeasonErr(e?.message||String(e))});return()=>{alive=false}},[revision]);
   useEffect(()=>{if(mode==='gala'&&!galaVisible)setMode('awards')},[galaVisible,mode]);
   const prev=()=>setSeasonNo(n=>Math.max(1,(n??currentSeasonNo)-1));
   const next=()=>setSeasonNo(n=>Math.min(currentSeasonNo,(n??currentSeasonNo)+1));
@@ -83,7 +83,7 @@ export default function AwardsScreen({controller=false}:{controller?:boolean}){
     <View style={s.between}><Text style={s.pageTitle}>Awards</Text>{seasonNo!=null?<View style={{flexDirection:'row',gap:5}}><Pressable style={[s.yearBtn,seasonNo<=1?{opacity:.35}:null]} disabled={seasonNo<=1} onPress={prev}><Text style={s.yearText}>−</Text></Pressable><Text style={s.year}>Sezon {seasonNo}</Text><Pressable style={[s.yearBtn,seasonNo>=currentSeasonNo?{opacity:.35}:null]} disabled={seasonNo>=currentSeasonNo} onPress={next}><Text style={s.yearText}>+</Text></Pressable></View>:null}</View>
     {seasonErr?<ErrorBox message={seasonErr}/>:null}
     <HScroll><Chip label="🏆 AWARDS" active={mode==='awards'} onPress={()=>setMode('awards')}/><Chip label="🎯 KLASYFIKACJE" active={mode==='classifications'} onPress={()=>setMode('classifications')}/><Chip label="🏛️ KAMIENIE MILOWE" active={mode==='milestones'} onPress={()=>setMode('milestones')}/><Chip label="👑 PAS MISTRZOWSKI" active={mode==='belt'} onPress={()=>setMode('belt')}/>{controller&&galaVisible?<Chip label="🎬 GALA" active={mode==='gala'} onPress={()=>setMode('gala')}/>:null}</HScroll>
-    {mode==='belt'?<BeltScreen/>:mode==='milestones'?<Milestones/>:seasonNo==null?<Text style={s.reason}>Ładowanie sezonu…</Text>:mode==='gala'?<GalaControl seasonNo={seasonNo}/>:<AwardsSeason seasonNo={seasonNo} mode={mode}/>}
+    {mode==='belt'?<BeltScreen key={revision}/>:mode==='milestones'?<Milestones key={revision}/>:seasonNo==null?<Text style={s.reason}>Ładowanie sezonu…</Text>:mode==='gala'?<GalaControl key={revision} seasonNo={seasonNo}/>:<AwardsSeason key={revision} seasonNo={seasonNo} mode={mode}/>}
   </ScrollView>;
 }
 
