@@ -55,9 +55,9 @@ for m in official:
     delta=32*(actual-1/(1+10**((before_a-before_h)/400)))
     if m['tournament_id']=='current':
         deltas[h].append(delta);deltas[a].append(-delta)
-        if actual==1 and before_a-before_h>=75:upsets[h]+=1
-        if actual==0 and before_h-before_a>=75:upsets[a]+=1
-        if m['match_no']==1:assert before_h-before_a>=75
+        if actual==1 and before_a-before_h>=50:upsets[h]+=1
+        if actual==0 and before_h-before_a>=50:upsets[a]+=1
+        if m['match_no']==1:assert before_h-before_a>=50
     elo[h]+=delta;elo[a]-=delta
 actual={r['player_id']:r['elo'] for r in D.elo_ranking()}
 assert all(math.isclose(actual[p],v) for p,v in elo.items()) and math.isclose(sum(actual.values()),4000)

@@ -12,7 +12,7 @@ for v,style in [((30,30,70,60,55,60),'Bezzębny atak'),((60,65,25,60,55,60),'Dzi
 assert classify_dna(dict(zip(DNA_LABELS,[70,65,70,None,45,66])))[0] is None
 app=(root/'app.py').read_text();mobile=(root/'mobile/src/PlayerRatings.tsx').read_text();awards=(root/'mobile/src/AwardsScreen.tsx').read_text();fifa=(root/'mobile/src/FifaScreen.tsx').read_text()
 assert 'st.caption(dna["style_reason"])' not in app and '{dna.style_reason}' not in mobile
-assert 'Jak liczymy' in app and 'Jak liczymy' in mobile
+assert 'Jak liczymy' not in app and 'Jak liczymy' not in mobile  # R42 removes explanation from profile
 assert 'AWARD_QUIPS' not in app+awards and 'MATCH_BANTER' not in app+fifa
 assert 'RESETUJ WSZYSTKICH LAUREATÓW I GALĘ' in app and 'POTWIERDŹ PIŁKARZA' in fifa
 print('R40 styles, observed screenshot vectors, UI caption cleanup PASS:',expected)
