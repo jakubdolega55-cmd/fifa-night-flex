@@ -1,105 +1,206 @@
-R41 final-code full regression: isolated SQLite / synthetic data
-PASS achievement_categories_profile_r31_smoke.py
-PASS audit_regression_smoke.py
-PASS achievement_badge_context_r30_smoke.py
-PASS achievement_badge_details_r29_smoke.py
-PASS achievement_badges_r27_smoke.py
-PASS awards_admin_controls_r32_smoke.py
-PASS awards_frequency_fairness_smoke.py
-PASS awards_season_close_smoke.py
-PASS awards_logic_patch_smoke.py
-PASS backup_r36_smoke.py
-PASS competition_r41_b_smoke.py
-PASS competition_r41_smoke.py
-PASS competition_r41_c_smoke.py
-PASS big_patch_smoke.py
-PASS de456_draw_smoke.py
-PASS de_bye_public_schedule_smoke.py
-PASS de9_de10_smoke.py
-PASS de_manual_draw_trigger_smoke.py
-PASS fc27_draw_weight_tuning_smoke.py
-PASS event_parser_r24_smoke.py
-PASS club_pool_and_test_reset_smoke.py
-PASS fc27_real_ban_mobile_settings_smoke.py
-PASS fc27_partial_wheel_wc_bias_smoke.py
-PASS fc27_real_ban_switch_smoke.py
-PASS fc27_real_profile_admin_visibility_smoke.py
-PASS fc27_small_wheel_smoke.py
-PASS final3_visible_tiebreak_smoke.py
-PASS finalist_opener_streamlit_last_smoke.py
-PASS forfeit_smoke.py
-PASS format_first_win_milestones_smoke.py
-PASS gala_cinematic_intros_smoke.py
-PASS gala_backend_smoke.py
-PASS gala_closeout_smoke.py
-PASS gala_counters_smoke.py
-PASS gala_mobile_controller_smoke.py
-PASS gala_sync_snapshot_smoke.py
-PASS gala_tv_fx_source_smoke.py
-PASS gala_tv_handshake_smoke.py
-PASS gala_tv_intro_no_double_render_smoke.py
-PASS gala_tv_payload_smoke.py
-PASS group_tiebreak_smoke.py
-PASS knockout8_smoke.py
-PASS live_schedule_display_order_smoke.py
-PASS live_stats_awards_smoke.py
-PASS local_team_assets_packed_smoke.py
-PASS manual_event_scorer_draw_smoke.py
-PASS milestones_refresh_modes_smoke.py
-PASS mobile_formdata_sdk57_source_smoke.py
-PASS mobile_png_export_sdk57_smoke.py
-PASS mobile_awards_season_smoke.py
-PASS national_mode_fc27_smoke.py
-PASS next_match_projection_smoke.py
-PASS penalty_miss_icon_prompt_smoke.py
-PASS player_dna_r39_smoke.py
-PASS player_dna_r38_smoke.py
-PASS player_dna_r40_smoke.py
-PASS player_recent_matches_r33_smoke.py
-PASS fc27_real_player_handicap_smoke.py
-PASS player_development_badges_r35_smoke.py
-FAIL public_schedule_next_invariant_smoke.py
-PASS records_summary_turnaround_r28_smoke.py
-PASS second_yellow_red_counters_smoke.py
-PASS smart_scheduler_smoke.py
-PASS streamlit_auto_tournament_compact_tv_smoke.py
-PASS player_ratings_r37_smoke.py
-PASS summary_classifications_r26_smoke.py
-PASS summary_last_team_yellow_smoke.py
-PASS swiss_draws_3_1_0_smoke.py
-PASS summary_stability_r34_smoke.py
-PASS swiss_smoke.py
-PASS swiss_standings_render_smoke.py
-PASS team_repeat_penalty_smoke.py
-PASS team_visuals_live_form_smoke.py
-PASS tiebreak_undo_smoke.py
-PASS tv_partial_wheel_idle_source_smoke.py
-PASS versioning_alias_smoke.py
-PASS wheel_shrink_smoke.py
-PASS visible_tiebreak_draw_smoke.py
-PASS visible_draw_policy_smoke.py
-PASS mobile_api_smoke.py
-TOTAL 80 PASS 79 FAIL 1
+R42 targeted regression (isolated SQLite; no production DB)
+TOTAL 21 PASS 21 FAIL 0
+PASS performance_comparison_r42_smoke.py
+PASS R41-B: 13 classifications / unchanged award catalog, historical pre-match ELO, last 10 within season, minimum sample, belt context
+PASS R41-B: precise ELO preview and invalid/completed match exclusion
+PASS R41-B: 68 comparison rows, null handling, valid and invalid API requests
+PASS R42: 50 ELO boundary, comparison directions/ties/missing, no unused placements, lightweight gala nav, profile and ranking query reuse
 
-Earlier C run: 80/80 PASS before adding post-match ELO display.
-Known intermittent public_schedule_next_invariant_smoke.py: groups6 missing current. R40 3/4 PASS; R41 1/4 PASS on four reruns each. Same exception reproduced on R40; not fixed.
-Mobile API 52/52 PASS; backup roundtrip PASS; Python syntax PASS (existing ui.py escape warning); local team assets OK (14 club crests).
-PASS mobile/App.tsx
-PASS mobile/src/AwardsScreen.tsx
-PASS mobile/src/Competition.tsx
-PASS mobile/src/FifaScreen.tsx
-PASS mobile/src/PlayerDevelopment.tsx
-PASS mobile/src/PlayerRatings.tsx
-PASS mobile/src/StatsScreen.tsx
-PASS mobile/src/api.ts
-PASS mobile/src/export.ts
-PASS mobile/src/export.web.ts
-PASS mobile/src/storage.ts
-PASS mobile/src/storage.web.ts
-PASS mobile/src/teamVisuals.tsx
-PASS mobile/src/theme.ts
-PASS mobile/src/types.ts
-PASS mobile/src/ui.tsx
-PASS mobile/src/webCompat.ts
-TS/TSX 17/17
-No full tsc, Expo export, EAS APK build, physical device, real AI, real Streamlit UI or production Postgres tests.
+PASS competition_r41_c_smoke.py
+PASS R41 API: two legs, swapped teams, aggregate penalties, finance, belt, ELO, comparison, undo
+PASS R41 belt chronology, draw, transfer, exclusion of forfeit
+PASS R41-C: aggregate UI data, swapped roster/AI context, Events and Summary each leg, penalties, archive, undo, legacy duel and Streamlit result helper
+
+PASS competition_r41_smoke.py
+PASS R41 API: two legs, swapped teams, aggregate penalties, finance, belt, ELO, comparison, undo
+PASS R41 belt chronology, draw, transfer, exclusion of forfeit
+
+PASS mobile_api_smoke.py
+PASS health 
+PASS config formats 3-10 + version team pools 
+PASS official create requires controller 
+PASS controller login 
+PASS controller me 
+PASS mobile API accepts 9-player FC27 tournament and exposes version 
+PASS phone draw is queued for synchronized TV replay 
+PASS full test flow league3_final played=4 flags={'played': 4, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P3_2', 'runner_up': 'P3_1', 'champion_record': {'w': 2, 'd': 0, 'l': 1, 'gf': 4, 'ga': 2}, 'top_goals': {'name': 'P3_2', 'value': 4}, 'best_defense': {'name': 'P3_2', 'value': 2}, 'best_form': {'name': 'P3_2', 'wins': 2}, 'biggest': {'home': 'P3_1', 'away': 'P3_2', 'score': '2:0'}, 'highest': {'home': 'P3_1', 'away': 'P3_2', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P3_2', 'away': 'P3_1', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P3_3', 'team': 'Bayern Monachium', 'w': 1, 'd': 0, 'l': 1, 'gf': 2, 'ga': 2, 'gd': 0}, 'third_places': [{'name': 'P3_3', 'team': 'Bayern Monachium', 'w': 1, 'd': 0, 'l': 1, 'gf': 2, 'ga': 2, 'gd': 0}], 'third_place_tied': False, 'fourth_place': None, 'forfeit_count': 0, 'played_match_count': 4, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow league4_final played=7 flags={'played': 7, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P4_2', 'runner_up': 'P4_4', 'champion_record': {'w': 3, 'd': 0, 'l': 1, 'gf': 6, 'ga': 2}, 'top_goals': {'name': 'P4_2', 'value': 6}, 'best_defense': {'name': 'P4_2', 'value': 2}, 'best_form': {'name': 'P4_2', 'wins': 3}, 'biggest': {'home': 'P4_4', 'away': 'P4_1', 'score': '2:0'}, 'highest': {'home': 'P4_4', 'away': 'P4_1', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P4_2', 'away': 'P4_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P4_3', 'team': 'Arsenal', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'third_places': [{'name': 'P4_3', 'team': 'Arsenal', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}], 'third_place_tied': False, 'fourth_place': {'name': 'P4_1', 'team': 'PSG', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'forfeit_count': 0, 'played_match_count': 7, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow double4 played=6 flags={'played': 6, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P4_2', 'runner_up': 'P4_1', 'champion_record': {'w': 3, 'd': 0, 'l': 0, 'gf': 5, 'ga': 0}, 'top_goals': {'name': 'P4_2', 'value': 5}, 'best_defense': {'name': 'P4_2', 'value': 0}, 'best_form': {'name': 'P4_2', 'wins': 3}, 'biggest': {'home': 'P4_2', 'away': 'P4_1', 'score': '2:0'}, 'highest': {'home': 'P4_2', 'away': 'P4_1', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P4_2', 'away': 'P4_1', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P4_4', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'third_places': [{'name': 'P4_4', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}], 'third_place_tied': False, 'fourth_place': {'name': 'P4_3', 'team': 'PSG', 'w': 0, 'd': 0, 'l': 2, 'gf': 0, 'ga': 4, 'gd': -4}, 'forfeit_count': 0, 'played_match_count': 6, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow double5 played=8 flags={'played': 8, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P5_2', 'runner_up': 'P5_4', 'champion_record': {'w': 3, 'd': 0, 'l': 0, 'gf': 5, 'ga': 0}, 'top_goals': {'name': 'P5_4', 'value': 6}, 'best_defense': {'name': 'P5_2', 'value': 0}, 'best_form': {'name': 'P5_2', 'wins': 3}, 'biggest': {'home': 'P5_2', 'away': 'P5_4', 'score': '2:0'}, 'highest': {'home': 'P5_2', 'away': 'P5_4', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P5_2', 'away': 'P5_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P5_1', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'third_places': [{'name': 'P5_1', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}], 'third_place_tied': False, 'fourth_place': {'name': 'P5_3', 'team': 'Bayern Monachium', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'forfeit_count': 0, 'played_match_count': 8, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow league5_final played=11 flags={'played': 11, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P5_1', 'runner_up': 'P5_3', 'champion_record': {'w': 4, 'd': 0, 'l': 1, 'gf': 8, 'ga': 2}, 'top_goals': {'name': 'P5_1', 'value': 8}, 'best_defense': {'name': 'P5_1', 'value': 2}, 'best_form': {'name': 'P5_1', 'wins': 4}, 'biggest': {'home': 'P5_3', 'away': 'P5_1', 'score': '2:0'}, 'highest': {'home': 'P5_3', 'away': 'P5_1', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P5_1', 'away': 'P5_3', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P5_2', 'team': 'Bayern Monachium', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P5_2', 'team': 'Bayern Monachium', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P5_5', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'forfeit_count': 0, 'played_match_count': 11, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups6 played=9 flags={'played': 9, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P6_1', 'runner_up': 'P6_2', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 8, 'ga': 0}, 'top_goals': {'name': 'P6_1', 'value': 8}, 'best_defense': {'name': 'P6_1', 'value': 0}, 'best_form': {'name': 'P6_1', 'wins': 4}, 'biggest': {'home': 'P6_1', 'away': 'P6_4', 'score': '2:0'}, 'highest': {'home': 'P6_1', 'away': 'P6_4', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P6_1', 'away': 'P6_2', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P6_5', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'third_places': [{'name': 'P6_5', 'team': 'FC Barcelona', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}], 'third_place_tied': False, 'fourth_place': {'name': 'P6_3', 'team': 'Bayern Monachium', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'forfeit_count': 0, 'played_match_count': 9, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups6_full played=12 flags={'played': 12, 'undo': True, 'defer': True, 'scorer': True, 'conflict': True, 'skip': False, 'summary': {'champion': 'P6_6', 'runner_up': 'P6_5', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 8, 'ga': 0}, 'top_goals': {'name': 'P6_6', 'value': 8}, 'best_defense': {'name': 'P6_6', 'value': 0}, 'best_form': {'name': 'P6_6', 'wins': 4}, 'biggest': {'home': 'P6_3', 'away': 'P6_1', 'score': '2:0'}, 'highest': {'home': 'P6_3', 'away': 'P6_1', 'score': '2:0'}, 'real_top_scorer': {'name': 'Smoke Scorer', 'goals': 10}, 'match_of_tournament': {'home': 'P6_6', 'away': 'P6_5', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P6_2', 'team': 'Manchester City', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P6_2', 'team': 'Manchester City', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P6_3', 'team': 'Real Madryt', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'forfeit_count': 0, 'played_match_count': 11, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow double6 played=10 flags={'played': 10, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P6_1', 'runner_up': 'P6_4', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 7, 'ga': 0}, 'top_goals': {'name': 'P6_4', 'value': 8}, 'best_defense': {'name': 'P6_1', 'value': 0}, 'best_form': {'name': 'P6_1', 'wins': 4}, 'biggest': {'home': 'P6_1', 'away': 'P6_4', 'score': '2:0'}, 'highest': {'home': 'P6_1', 'away': 'P6_4', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P6_1', 'away': 'P6_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P6_2', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P6_2', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P6_5', 'team': 'Manchester City', 'w': 0, 'd': 0, 'l': 2, 'gf': 0, 'ga': 4, 'gd': -4}, 'forfeit_count': 0, 'played_match_count': 10, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow double7 played=12 flags={'played': 12, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P7_4', 'runner_up': 'P7_1', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 7, 'ga': 0}, 'top_goals': {'name': 'P7_4', 'value': 7}, 'best_defense': {'name': 'P7_4', 'value': 0}, 'best_form': {'name': 'P7_4', 'wins': 4}, 'biggest': {'home': 'P7_6', 'away': 'P7_7', 'score': '2:0'}, 'highest': {'home': 'P7_6', 'away': 'P7_7', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P7_4', 'away': 'P7_1', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P7_2', 'team': 'Atletico', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P7_2', 'team': 'Atletico', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P7_7', 'team': 'Manchester City', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'forfeit_count': 0, 'played_match_count': 12, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups7 played=14 flags={'played': 14, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P7_2', 'runner_up': 'P7_4', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 8, 'ga': 0}, 'top_goals': {'name': 'P7_4', 'value': 8}, 'best_defense': {'name': 'P7_2', 'value': 0}, 'best_form': {'name': 'P7_2', 'wins': 4}, 'biggest': {'home': 'P7_4', 'away': 'P7_7', 'score': '2:0'}, 'highest': {'home': 'P7_4', 'away': 'P7_7', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P7_2', 'away': 'P7_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P7_3', 'team': 'FC Barcelona', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P7_3', 'team': 'FC Barcelona', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P7_7', 'team': 'Arsenal', 'w': 2, 'd': 0, 'l': 3, 'gf': 4, 'ga': 6, 'gd': -2}, 'forfeit_count': 0, 'played_match_count': 14, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups7_sf played=12 flags={'played': 12, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P7_2', 'runner_up': 'P7_4', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 8, 'ga': 0}, 'top_goals': {'name': 'P7_2', 'value': 8}, 'best_defense': {'name': 'P7_2', 'value': 0}, 'best_form': {'name': 'P7_2', 'wins': 4}, 'biggest': {'home': 'P7_4', 'away': 'P7_5', 'score': '2:0'}, 'highest': {'home': 'P7_4', 'away': 'P7_5', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P7_2', 'away': 'P7_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P7_5', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P7_5', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P7_6', 'team': 'Atletico', 'w': 1, 'd': 0, 'l': 2, 'gf': 2, 'ga': 4, 'gd': -2}, 'forfeit_count': 0, 'played_match_count': 12, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups8_sf played=15 flags={'played': 15, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P8_7', 'runner_up': 'P8_4', 'champion_record': {'w': 4, 'd': 0, 'l': 1, 'gf': 8, 'ga': 2}, 'top_goals': {'name': 'P8_7', 'value': 8}, 'best_defense': {'name': 'P8_7', 'value': 2}, 'best_form': {'name': 'P8_7', 'wins': 4}, 'biggest': {'home': 'P8_5', 'away': 'P8_2', 'score': '2:0'}, 'highest': {'home': 'P8_5', 'away': 'P8_2', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P8_7', 'away': 'P8_4', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P8_5', 'team': 'Arsenal', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P8_5', 'team': 'Arsenal', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P8_6', 'team': 'Bayern Monachium', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'forfeit_count': 0, 'played_match_count': 15, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow knockout8 played=7 flags={'played': 7, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P8_8', 'runner_up': 'P8_3', 'champion_record': {'w': 3, 'd': 0, 'l': 0, 'gf': 6, 'ga': 0}, 'top_goals': {'name': 'P8_8', 'value': 6}, 'best_defense': {'name': 'P8_8', 'value': 0}, 'best_form': {'name': 'P8_8', 'wins': 3}, 'biggest': {'home': 'P8_8', 'away': 'P8_4', 'score': '2:0'}, 'highest': {'home': 'P8_8', 'away': 'P8_4', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P8_8', 'away': 'P8_3', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P8_1', 'team': 'Atletico', 'w': 1, 'd': 0, 'l': 1, 'gf': 2, 'ga': 2, 'gd': 0}, 'third_places': [{'name': 'P8_1', 'team': 'Atletico', 'w': 1, 'd': 0, 'l': 1, 'gf': 2, 'ga': 2, 'gd': 0}, {'name': 'P8_7', 'team': 'Liverpool', 'w': 1, 'd': 0, 'l': 1, 'gf': 2, 'ga': 2, 'gd': 0}], 'third_place_tied': True, 'fourth_place': None, 'forfeit_count': 0, 'played_match_count': 7, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow double8 played=14 flags={'played': 14, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P8_2', 'runner_up': 'P8_7', 'champion_record': {'w': 4, 'd': 0, 'l': 0, 'gf': 7, 'ga': 0}, 'top_goals': {'name': 'P8_7', 'value': 8}, 'best_defense': {'name': 'P8_2', 'value': 0}, 'best_form': {'name': 'P8_2', 'wins': 4}, 'biggest': {'home': 'P8_5', 'away': 'P8_7', 'score': '2:0'}, 'highest': {'home': 'P8_5', 'away': 'P8_7', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P8_2', 'away': 'P8_7', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P8_6', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'third_places': [{'name': 'P8_6', 'team': 'PSG', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}], 'third_place_tied': False, 'fourth_place': {'name': 'P8_4', 'team': 'FC Barcelona', 'w': 2, 'd': 0, 'l': 2, 'gf': 4, 'ga': 4, 'gd': 0}, 'forfeit_count': 0, 'played_match_count': 14, 'rivalry_match': None, 'new_records': []}}
+PASS full test flow groups8_barrage played=17 flags={'played': 17, 'undo': False, 'defer': False, 'scorer': False, 'conflict': False, 'skip': False, 'summary': {'champion': 'P8_5', 'runner_up': 'P8_1', 'champion_record': {'w': 4, 'd': 0, 'l': 1, 'gf': 8, 'ga': 2}, 'top_goals': {'name': 'P8_5', 'value': 8}, 'best_defense': {'name': 'P8_5', 'value': 2}, 'best_form': {'name': 'P8_5', 'wins': 4}, 'biggest': {'home': 'P8_3', 'away': 'P8_2', 'score': '2:0'}, 'highest': {'home': 'P8_3', 'away': 'P8_2', 'score': '2:0'}, 'real_top_scorer': None, 'match_of_tournament': {'home': 'P8_5', 'away': 'P8_1', 'score': '2:0', 'stage': 'FINAL', 'group_name': None, 'home_penalties': None, 'away_penalties': None}, 'third_place': {'name': 'P8_6', 'team': 'Bayern Monachium', 'w': 3, 'd': 0, 'l': 2, 'gf': 6, 'ga': 4, 'gd': 2}, 'third_places': [{'name': 'P8_6', 'team': 'Bayern Monachium', 'w': 3, 'd': 0, 'l': 2, 'gf': 6, 'ga': 4, 'gd': 2}], 'third_place_tied': False, 'fourth_place': {'name': 'P8_3', 'team': 'Atletico', 'w': 3, 'd': 0, 'l': 2, 'gf': 6, 'ga': 4, 'gd': 2}, 'forfeit_count': 0, 'played_match_count': 17, 'rivalry_match': None, 'new_records': []}}
+PASS scan mapping: own goal + penalty semantics 
+PASS overlapping scan images deduplicate the same event 
+PASS scan mapping: DE technical own goal flagged synthetic 
+PASS scan-preview never writes before user confirmation 
+PASS API rejects incomplete scanned goal list 
+PASS API canonicalizes corrected scan credit safely 
+PASS scan red card/injury absence lasts exactly next actual match 
+PASS defer postpones by exactly one playable match 
+PASS official setup requires controller 
+PASS skip only after finalists are mathematically fixed 
+PASS official gameplay requires controller 
+PASS test↔official requires controller 
+PASS abandon keeps played matches, no champion summary 
+PASS unfinished excluded from settlement 
+PASS unfinished has no final PNG 
+PASS history delete controller-only 
+PASS 1v1 official + public gameplay 
+PASS player event minute labels are punctuation-free for UI formatting 
+PASS stoppage time survives correction as canonical 90+2 
+PASS history events include FIFA Night player names 
+PASS finance + settlement read 
+PASS mark settled controller-only 
+PASS completed tournament PNG 
+PASS 1v1 cash opt-out stays official and becomes free 
+PASS stats players 
+PASS stats records 
+PASS stats teams 
+PASS stats scorers 
+PASS stats milestones 
+PASS stats awards 
+
+=== SUMMARY ===
+{
+  "passed": 52,
+  "failed": 0,
+  "formats": [
+    [
+      "league3_final",
+      4
+    ],
+    [
+      "league4_final",
+      7
+    ],
+    [
+      "double4",
+      6
+    ],
+    [
+      "double5",
+      8
+    ],
+    [
+      "league5_final",
+      11
+    ],
+    [
+      "groups6",
+      9
+    ],
+    [
+      "groups6_full",
+      12
+    ],
+    [
+      "double6",
+      10
+    ],
+    [
+      "double7",
+      12
+    ],
+    [
+      "groups7",
+      14
+    ],
+    [
+      "groups7_sf",
+      12
+    ],
+    [
+      "groups8_sf",
+      15
+    ],
+    [
+      "knockout8",
+      7
+    ],
+    [
+      "double8",
+      14
+    ],
+    [
+      "groups8_barrage",
+      17
+    ]
+  ],
+  "workdir": "/tmp/r42test_ajijaqgc/fifa_backend_smoke_wqpim_sb"
+}
+
+PASS mobile_awards_season_smoke.py
+MOBILE AWARDS SEASON SMOKE PASS
+
+PASS awards_admin_controls_r32_smoke.py
+PASS awards_admin_controls_r32_smoke
+
+PASS awards_season_close_smoke.py
+AWARDS SEASON CLOSE SMOKE PASS
+
+PASS awards_frequency_fairness_smoke.py
+AWARDS FREQUENCY FAIRNESS PASS
+
+PASS awards_logic_patch_smoke.py
+AWARDS LOGIC + FC27 SHOOTOUT PATCH PASS
+
+PASS gala_backend_smoke.py
+GALA BACKEND SMOKE PASS
+
+PASS player_dna_r40_smoke.py
+R40 styles, observed screenshot vectors, UI caption cleanup PASS: ['Kompletny zawodnik', 'Pragmatyk bez piłki', 'Zrównoważony taktyk', 'Kontrola bez zagrożenia', 'Bezradny pod presją']
+
+PASS player_dna_r39_smoke.py
+R39 shared calibration, coverage, outcomes, distinct styles PASS
+Synthetic strong 9W/1L: {'attack': 92, 'finishing': 69, 'defense': 84, 'mentality': 93, 'possession': 71, 'consistency': 92} Kompletny zawodnik
+Synthetic weak 1W/9L: {'attack': 33, 'finishing': 43, 'defense': 38, 'mentality': 17, 'possession': 49, 'consistency': 37} Bezradny pod presją
+R38 screenshot vectors, names only: ['Kompletny zawodnik', 'Skuteczny bez piłki', 'Styl mieszany', 'Kontrola bez zagrożenia', 'Poszukujący rytmu']
+
+PASS player_dna_r38_smoke.py
+R38 DNA scales / missing coverage / pressure outcomes / style priority PASS {'attack': 64, 'finishing': 53, 'defense': 69, 'mentality': 60, 'possession': 60, 'consistency': 77}
+
+PASS player_ratings_r37_smoke.py
+R37 ELO chronology / K / sum-zero / archive deletion / API / DNA / charts PASS
+
+PASS player_development_badges_r35_smoke.py
+R35 career (all history / official numbers / DE / pens / KO tied podium / no fake Summary) PASS
+R35 API + badge collection ranking / rarity PASS
+R35 Streamlit chart rendering harness (4 metrics) PASS
+
+PASS player_recent_matches_r33_smoke.py
+player_recent_matches_r33_smoke PASS
+
+PASS achievement_badges_r27_smoke.py
+ACHIEVEMENT BADGES R27 PASS
+
+PASS summary_classifications_r26_smoke.py
+SUMMARY CLASSIFICATIONS R26 PASS
+
+PASS summary_stability_r34_smoke.py
+SUMMARY VALIDATION PASS
+PREVIEW / RETRY / COMMIT / UNDO PASS
+ARCHIVE CLEANUP PASS
+
+PASS backup_r36_smoke.py
+BACKUP R36 ROUND TRIP / CHECKSUM / NO OVERWRITE PASS
+
+PASS milestones_refresh_modes_smoke.py
+PASS first red / extra-time goal / own-goal milestones + 1s setup / 5s LIVE / 30s AUTO
+Synthetic fixture (8 official events, 7 in current season); same 50 ELO rivalry logic for both versions; R41 DB implementation vs R42.
+SELECT queries 70 -> 21; reduction 70.0%; complete Awards output identical.
+Local SQLite timing 0.008s -> 0.006s; no production timings.
+
+PASS JS readCache: dedup, TTL, invalidation, stale request fence, errors
+PASS TS/TSX syntax 18/18
+PASS strict isolated readCache.ts
+PASS Python py_compile
+PASS local team crests 14/14

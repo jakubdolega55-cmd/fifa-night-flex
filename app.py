@@ -2666,7 +2666,15 @@ def render_compare_players(profile,opts,selected):
         rows=comparison_rows(db,profile,opponent)
         groups=list(dict.fromkeys(r['group'] for r in rows))
         group=st.segmented_control('Kategoria',groups,default=groups[0],key=f"r41_compare_group_{profile['player_id']}") or groups[0]
-        st.dataframe(pd.DataFrame([{'Statystyka':r['label'],selected:r['a'] if r['a'] is not None else '—',other:r['b'] if r['b'] is not None else '—'} for r in rows if r['group']==group]),hide_index=True,use_container_width=True)
+        from html import escape
+        def value_html(v,side,row):
+            color=('#34d399' if side=='a' else '#fbbf24') if group=='DNA' else ('#34d399' if row.get('better')==side else '#f7fbff')
+            return f'<span style="color:{color};font-weight:800">{escape(str(v if v is not None else "—"))}</span>'
+        parts=[f'<tr><th style="text-align:left">{escape(selected)}</th><th></th><th style="text-align:right">{escape(other)}</th></tr>']
+        for row in rows:
+            if row['group']!=group:continue
+            parts.append(f'<tr><td style="text-align:left">{value_html(row["a"],"a",row)}</td><td style="text-align:center;color:#8fa5bd">{escape(row["label"])}</td><td style="text-align:right">{value_html(row["b"],"b",row)}</td></tr>')
+        st.markdown('<table style="width:100%;table-layout:fixed">'+''.join(parts)+'</table>',unsafe_allow_html=True)
         if group!='DNA':return
         import matplotlib.pyplot as plt
         import math
@@ -2703,15 +2711,6 @@ def render_player_ratings(profile:dict):
     ax.plot(angles+[angles[0]],plot+[plot[0]],color="#34d399",marker="o",lw=2)
     if all(v is not None for v in vals):ax.fill(angles+[angles[0]],plot+[plot[0]],color="#34d399",alpha=.22)
     st.pyplot(fig,use_container_width=True);plt.close(fig)
-    with st.expander("Jak liczymy Player DNA?"):
-        st.caption("Skala 0–100; minimum 5 meczów dla danej cechy. Brak danych = —. Posiadanie opisuje styl, nie jakość gry.")
-        st.write("Ofensywa: gole (40%), xG (35%), strzały (25%). Skuteczność: wykorzystanie strzałów (25%) i gole względem xG (55%) na tle wspólnej średniej FIFA Night oraz gole na mecz (20%). Defensywa: stracone gole (45%), xGA (40%), czyste konta (15%). Mentalność: karne, wyrównane mecze, decydujące fazy, odrabianie strat i utrzymanie prowadzenia (dwie ostatnie tylko z pełną kolejnością goli). Regularność: stabilność różnicy bramek (35%) i jakość oficjalnych wyników (65%). Posiadanie: średni udział w grze. Ofensywa, skuteczność i defensywa mają wspólny punkt odniesienia z minimum 10 pełnych Summary; przy mniejszej próbie stosujemy wartości startowe. Nie wymuszamy rozkładu 0–100. Style złożone mają pierwszeństwo, potem mocne cechy, a na końcu profil ogólny.")
-        fd=dna.get("finishing_detail") or {}
-        if fd:
-            st.caption(f"Skuteczność: {fd['goals']} goli / {fd['shots']} strzałów / {fd['xg']} xG. Wykorzystanie strzałów: {fd['conversion_pct']}% (punkt odniesienia: {fd['reference_conversion_pct']}%). Gole/xG: {fd['goals_per_xg'] if fd['goals_per_xg'] is not None else '—'} (odniesienie: {fd['reference_goals_per_xg']}). Źródło: {'FIFA Night' if fd['reference_source']=='fifa_night' else 'skala startowa'}; {fd['reference_matches']} pełnych meczów.")
-        rd=dna.get("results_detail") or {}
-        if rd.get("matches"):st.caption(f"Regularność: {rd['wins']}W / {rd['draws']}R / {rd['losses']}P w {rd['matches']} oficjalnych meczach.")
-        st.dataframe(pd.DataFrame([{"Cecha":a['label'],"Ocena":a['value'],"Mecze":a['matches']} for a in axes]),hide_index=True,use_container_width=True)
 
 
 def render_player_development(profile:dict,pid:str):
@@ -2775,12 +2774,16 @@ def render_stats(t=None,readonly:bool=False):
         st.info("Brak rozegranych oficjalnych meczów. Historia testów nadal jest dostępna poniżej.")
         render_tournament_archive(readonly=readonly)
         return
-    tab1,tab_records,tab_players,tab_badges,tab_misc,tab_finance,tab_history=st.tabs(["🏆 Ranking","🏛️ Rekordy","👤 Gracze","🎖️ Odznaki","⚽ Drużyny i strzelcy","💸 Rozliczenia","🗂️ Historia"])
-    ach=db.achievement_center();players_ach=ach.get("players") or []
-    collection=db.badge_collection_stats(ach);rarity=collection["rarity"]
-    ms=db.global_milestones();timeline=ms.get("timeline") or []
-    tab_teams=tab_misc;tab_scorers=tab_misc
-    with tab1:
+    # Streamlit tabs render every body on each rerun, including hidden profiles,
+    # charts and database queries. Render only the selected section instead.
+    sections=["🏆 Ranking","🏛️ Rekordy","👤 Gracze","🎖️ Odznaki","⚽ Drużyny i strzelcy","💸 Rozliczenia","🗂️ Historia"]
+    section=st.segmented_control("Sekcja statystyk",sections,default=sections[0],key=f"stats_section_r42_{int(readonly)}",label_visibility="collapsed") or sections[0]
+    if section in (sections[2],sections[3]):
+        ach=db.achievement_center();players_ach=ach.get("players") or []
+        collection=db.badge_collection_stats(ach);rarity=collection["rarity"]
+    if section==sections[2]:
+        ms=db.global_milestones();timeline=ms.get("timeline") or []
+    if section==sections[0]:
         ranking_mode=st.segmented_control("Ranking",["Klasyczny","⚡ ELO"],default="Klasyczny",key="r37_ranking_mode")
         if ranking_mode=="⚡ ELO":
             elo=db.elo_ranking()
@@ -2796,7 +2799,7 @@ def render_stats(t=None,readonly:bool=False):
             if forms:
                 best=forms[0];st.success(f"Najlepsza aktualna forma: **{best['name']} — {' '.join(best['form'])}**")
                 st.dataframe(pd.DataFrame([{"Gracz":x["name"],"Forma":" ".join(x["form"]),"W":x["w"],"R":x["d"],"P":x["l"]} for x in forms]),hide_index=True,use_container_width=True)
-    with tab_badges:
+    if section==sections[3]:
         st.markdown("### 🎖️ Ranking odznak")
         st.caption(f"Wszystkie oficjalne rozgrywki • {collection['player_count']} graczy • {collection['badge_total']} odznak")
         if collection["ranking"]:
@@ -2805,7 +2808,7 @@ def render_stats(t=None,readonly:bool=False):
                 st.progress(b["count"]/b["total"] if b["total"] else 0.0)
         else:st.info("Brak oficjalnej historii.")
         st.caption("Remisy w liczbie odznak oznaczają wspólne miejsce.")
-    with tab_records:
+    if section==sections[1]:
         r=db.all_time_records()
         if not r:st.info("Za mało danych do rekordów.")
         else:
@@ -2859,7 +2862,7 @@ def render_stats(t=None,readonly:bool=False):
                 st.markdown("### ⚽ Rekordy z przebiegu meczów")
                 st.caption("Liczone tylko z nowych meczów, dla których zapisaliśmy szczegółową oś wydarzeń z minutami. Stare mecze nadal liczą się do rekordów ogólnych powyżej.")
                 st.dataframe(pd.DataFrame(detailed_rows),hide_index=True,use_container_width=True)
-    with tab_teams:
+    if section==sections[4]:
         st.markdown("### 👥 Drużyny")
         team_stats=db.team_stats()
         if not team_stats:st.info("Brak danych o drużynach z oficjalnych turniejów.")
@@ -2884,7 +2887,7 @@ def render_stats(t=None,readonly:bool=False):
                 st.dataframe(pd.DataFrame([{"Drużyna":x["team"],"Rating":round(float(x["rating"]),2),"M":x["matches"],"W%":x["win_pct"],"Bramki":f"{x['gf']}:{x['ga']}"} for x in ratings]),hide_index=True,use_container_width=True)
             else:
                 st.info(f"Brak rozegranych oficjalnych meczów dla {rating_version}.")
-    with tab_players:
+    if section==sections[2]:
         st.markdown("### 👤 Profil i historia gracza")
         opts={p["name"]:p["player_id"] for p in stats};names=list(opts)
         selected=st.selectbox("Gracz",names,key="player_profile_select")
@@ -3058,7 +3061,7 @@ def render_stats(t=None,readonly:bool=False):
                                 st.caption(f"{event_icons.get(evx.get('event_type'),'•')} {minute} {who}{extra}"+(f" • {team}" if team else ""))
                         if not sm and not events:st.caption("Brak zapisanych szczegółów Summary / Events dla tego meczu.")
 
-    with tab_scorers:
+    if section==sections[4]:
         st.divider()
         st.markdown("### ⚽ Strzelcy")
         scorers=db.scorer_stats()
@@ -3090,10 +3093,10 @@ def render_stats(t=None,readonly:bool=False):
         else:
             st.caption("Tryb podglądu — edycja list zawodników jest dostępna na urządzeniu ze sterowaniem.")
 
-    with tab_history:
+    if section==sections[6]:
         render_tournament_archive(readonly=readonly)
 
-    with tab_finance:
+    if section==sections[5]:
         st.markdown("### 💸 Rozliczenia rozgrywek")
         st.caption("Każdy uczestnik oznaczony „Gra za kasę” wpłaca stawkę. W 1v1 mecz jest płatny tylko wtedy, gdy obaj grają za kasę. W turniejach niewypłacony jackpot przechodzi do następnego płatnego oficjalnego turnieju.")
 
@@ -3613,7 +3616,7 @@ def render_awards(readonly:bool=False):
                     st.success(f"Wyczyszczono {removed} wyborów laureatów. Gala wróciła do stanu przed startem.")
                     rr()
         st.markdown("#### 🏁 Zakończenie sezonu")
-        gala_state=db.awards_gala_status(year)
+        gala_state=db._gala_load_state(year)
         gala_finished=str(gala_state.get("status") or "") == "finished"
         with st.expander(f"🏁 Zakończ Sezon {season_no}",expanded=False):
             if not gala_finished:

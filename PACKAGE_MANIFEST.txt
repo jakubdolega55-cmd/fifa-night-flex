@@ -1,6 +1,5 @@
-FIFA NIGHT FLEX 1.1.3 — R41 / Android V16
+FIFA NIGHT FLEX 1.1.3 — R42 / Android V16
 Generated: 2026-12-03
-Base: R40; cumulative patch R40 -> R41
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-03_R41.md
-Checkpoint: CHECKPOINT_2026-12-03_COMPETITION_R41.md
-Deployment: BACKUP_AND_RELEASE_R36.md + checkpoint R41
+Base: R41; patch R41 -> R42
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-03_R42.md
+Checkpoint: CHECKPOINT_2026-12-03_PERFORMANCE_UI_R42.md

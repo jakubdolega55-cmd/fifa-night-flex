@@ -1969,7 +1969,8 @@ def start_new_tournament(tournament_id: str) -> dict[str, Any]:
 
 @app.get("/api/v1/stats/players")
 def get_player_stats() -> dict[str, Any]:
-    return {"players": db.all_time_stats(), "elo_ranking":db.elo_ranking(),"belt_holder_id":db.belt_state().get("holder_id"), "server_time": utc_now()}
+    with db.connect() as conn:official=db._official_matches_conn(conn)
+    return {"players": db.all_time_stats(), "elo_ranking":db.elo_ranking(official),"belt_holder_id":db.belt_state(official).get("holder_id"), "server_time": utc_now()}
 
 
 @app.get("/api/v1/stats/badges")
@@ -2024,6 +2025,7 @@ def compare_players(first: str, second: str):
 def get_player_profile(player_id: str) -> dict[str, Any]:
     profile = db.player_profile(player_id)
     if not profile: raise HTTPException(404, "Nie znaleziono gracza.")
+    center=None
     try:
         center = db.achievement_center()
         achievement = next((p for p in center.get("players", []) if str(p.get("player_id")) == str(player_id)), None)
@@ -2032,7 +2034,7 @@ def get_player_profile(player_id: str) -> dict[str, Any]:
     except Exception: achievement = None
     try: awards = db.player_award_wins(player_id)
     except Exception: awards = []
-    try: trophy=db.player_trophy_case(player_id)
+    try: trophy=db.player_trophy_case(player_id,center=center,awards=awards)
     except Exception: trophy={}
     try: event_stats=db.player_detailed_event_stats(player_id)
     except Exception: event_stats={}
@@ -2070,7 +2072,7 @@ def get_awards_seasons() -> dict[str, Any]:
     rows=[x for x in rows if int(x.get("season_no") or -1)!=int(current.get("season_no") or 1)]
     rows.append(dict(current))
     rows.sort(key=lambda x:int(x.get("season_no") or 0))
-    return {"current":current,"seasons":rows,"server_time":utc_now()}
+    return {"current":current,"seasons":rows,"gala_nav_visible":db.awards_gala_nav_visible(_current_awards_year()),"server_time":utc_now()}
 
 
 @app.get("/api/v1/awards-season/{season_no}")

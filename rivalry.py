@@ -62,7 +62,7 @@ def competition_rows(matches, belt, result_for_player, tids):
         pre_h=x['elo']-x['delta'];pre_a=y['elo']-y['delta']
         for pid,other,pre,opp,change in ((h,a,pre_h,pre_a,x),(a,h,pre_a,pre_h,y)):
             recent[pid].append(change['delta'])
-            if opp-pre>=75 and result_for_player(m,pid)=='W':up[pid]+=1
+            if opp-pre>=50 and result_for_player(m,pid)=='W':up[pid]+=1
     for m in belt['history']:
         if str(m['tournament_id']) in tids and m['result']=='defense':defenses[m['holder_before']]+=1
     def rows(values,kind):
@@ -71,13 +71,15 @@ def competition_rows(matches, belt, result_for_player, tids):
             if kind=='form':return f'{v:+.1f} ELO / 10 meczów'
             return f'{v} zwycięskich obron'
         return [dict(id=str(p),name=names.get(p,'?'),score=round(v,2),reason=reason(v)) for p,v in sorted(values.items(),key=lambda x:(x[1],names.get(x[0],'')),reverse=True)[:5]]
-    return [('upset_king','⚡ Pogromca faworytów','Wygrane z rywalem o co najmniej 75 ELO wyższym przed meczem.',rows(up,'upset')),('elo_form','🔥 Gracz w gazie','Zmiana ELO w ostatnich 10 meczach sezonu.',rows({p:sum(v[-10:]) for p,v in recent.items() if len(v)>=10},'form')),('belt_king','👑 Król tronu','Zwycięskie obrony pasa w sezonie.',rows(defenses,'belt'))]
+    return [('upset_king','⚡ Pogromca faworytów','Wygrane z rywalem o co najmniej 50 ELO wyższym przed meczem.',rows(up,'upset')),('elo_form','🔥 Gracz w gazie','Zmiana ELO w ostatnich 10 meczach sezonu.',rows({p:sum(v[-10:]) for p,v in recent.items() if len(v)>=10},'form')),('belt_king','👑 Król tronu','Zwycięskie obrony pasa w sezonie.',rows(defenses,'belt'))]
 
 
 def comparison_rows(db, a, b):
     """All comparable profile metrics, using null for absent samples."""
     ids=[a['player_id'],b['player_id']];profiles=[a,b];out=[]
-    def add(group,label,values):out.append({'group':group,'label':label,'a':values[0],'b':values[1]})
+    def add(group,label,values):
+        out.append({'group':group,'label':label,'a':values[0],'b':values[1],
+                    'better':comparison_advantage(group,label,*values)})
     for key,label in [('matches','Mecze'),('tournaments','Turnieje'),('titles','Tytuły'),('finals','Finały'),('w','Zwycięstwa'),('d','Remisy'),('l','Porażki'),('win_pct','Zwycięstwa %'),('gf','Gole'),('ga','Stracone gole'),('gd','Bilans bramek'),('pen_wins','Wygrane serie karnych'),('duels','Pojedynki 1 vs 1'),('duel_wins','Wygrane pojedynki')]:add('Wyniki',label,[p.get(key) for p in profiles])
     for key,label in [('gf','Gole / mecz'),('ga','Stracone gole / mecz')]:add('Wyniki',label,[round(p[key]/p['matches'],2) if p.get('matches') else None for p in profiles])
     add('Wyniki','Ostatnia forma',[' '.join(p.get('form') or []) or None for p in profiles])
@@ -109,3 +111,29 @@ def comparison_rows(db, a, b):
         field={'most_frequent':'meetings','favorite':'w','nemesis':'l'}[key]
         add('Rywale',label,[(p.get(key) or {}).get(field) for p in profiles])
     return out
+
+# Only metrics with an unambiguous performance direction. Activity, styles,
+# possession, sample counts, raw money paid and categorical names stay neutral.
+_COMPARISON_HIGH={
+    'Wyniki': {'Tytuły','Finały','Zwycięstwa','Zwycięstwa %','Gole','Bilans bramek','Wygrane serie karnych','Wygrane pojedynki','Gole / mecz'},
+    'ELO': {'Aktualne ELO','Rekord ELO','Ostatnia zmiana'},
+    'Summary': {'xG / mecz','xGD / mecz','Strzały / mecz'},
+    'Events': {'Skuteczność karnych %','Karne wykorzystane','Gole 90+','Gole w dogrywce'},
+    'Trofea': {'Odznaki','Awards','Zdobycia pasa','Obrony pasa','Rekord serii obron'},
+    'Finanse': {'Wygrane (zł)','Bilans (zł)'},
+    'Drużyny': {'Zwycięstwa najczęstszą drużyną %'},
+}
+_COMPARISON_LOW={
+    'Wyniki': {'Porażki','Stracone gole','Stracone gole / mecz'},
+    'ELO': {'Pozycja ELO'},
+    'Summary': {'xGA / mecz','Strzały rywala / mecz','Faule / mecz'},
+    'Events': {'Żółte kartki','Czerwone kartki','Kartki łącznie','Karne niewykorzystane','Samobóje'},
+}
+def comparison_advantage(group,label,a,b):
+    if group=='Trofea' and label=='Aktualny mistrz' and {a,b}=={'TAK','NIE'}:
+        return 'a' if a=='TAK' else 'b'
+    if not all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in (a,b)) or a==b:
+        return None
+    if label in _COMPARISON_HIGH.get(group,set()):return 'a' if a>b else 'b'
+    if label in _COMPARISON_LOW.get(group,set()):return 'a' if a<b else 'b'
+    return None

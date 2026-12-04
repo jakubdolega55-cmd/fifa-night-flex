@@ -5542,9 +5542,10 @@ class Database:
             else:out.append(match_preview(ratings,belt,m))
         return out
 
-    def elo_ranking(self) -> list[dict]:
-        with self.connect() as conn:
-            matches=self._official_matches_conn(conn)
+    def elo_ranking(self, matches=None) -> list[dict]:
+        if matches is None:
+            with self.connect() as conn:
+                matches=self._official_matches_conn(conn)
         return replay_elo(matches,self._result_for_player)[0]
 
     def player_profile(self, pid: str) -> dict | None:
@@ -5827,11 +5828,12 @@ class Database:
         out.sort(key=lambda x:(int(x.get("year") or 0),x["title"]))
         return out
 
-    def player_trophy_case(self, player_id: str) -> dict:
+    def player_trophy_case(self, player_id: str, center=None, awards=None) -> dict:
         """Badges, selected annual awards and global milestone moments connected with a player."""
         pid=str(player_id or "")
         if not pid:return {"badges":[],"badge_count":0,"badge_total":0,"awards":[],"milestones":[]}
-        ach=self.achievement_center();pa=next((x for x in ach.get("players",[]) if str(x.get("player_id"))==pid),None) or {}
+        ach=self.achievement_center() if center is None else center
+        pa=next((x for x in ach.get("players",[]) if str(x.get("player_id"))==pid),None) or {}
         with self.connect() as conn:
             prow=self._fetchone(conn,"SELECT name FROM players WHERE id=?",(pid,))
         pname=str((prow or {}).get("name") or "")
@@ -5849,7 +5851,7 @@ class Database:
             "badges":pa.get("unlocked") or [],
             "badge_count":int(pa.get("count") or 0),
             "badge_total":int(pa.get("total") or len(ach.get("catalog") or [])),
-            "awards":self.player_award_wins(pid),
+            "awards":self.player_award_wins(pid) if awards is None else awards,
             "milestones":milestones[:12],
         }
 
@@ -7502,7 +7504,6 @@ class Database:
                 WHERE t.status IN ('active','completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
                 GROUP BY tp.player_id""")
             finance_ledger,finance_names,_jp=self._finance_ledger_conn(conn)
-            placements={tid:self._placement_order_conn(conn,tid) for tid in tids}
 
         event_by={str(e["id"]):e for e in events}; tournament_ids={tid for tid,e in event_by.items() if str(e.get("format_key"))!='duel1v1'}
         completed_tournament_ids={tid for tid,e in event_by.items() if tid in tournament_ids and str(e.get("status") or "")=="completed"}
@@ -7908,6 +7909,7 @@ class Database:
         scorer_pair_teams=defaultdict(set)
         scorer_pair_team_display=defaultdict(set)
         scorer_pair_hattricks=defaultdict(int)
+        canonical_cache={}  # Per calculation only; no stale results across writes.
         for r in scorer_rows:
             m=match_map.get((str(r["tournament_id"]),int(r["match_no"])))
             if not m:continue
@@ -7918,12 +7920,15 @@ class Database:
             side_team=m.get("home_team") if side=="home" else m.get("away_team")
             side_team=" ".join(str(side_team or "").split())
             version=normalize_game_version((event_by.get(str(r["tournament_id"])) or {}).get("game_version"))
-            canonical=self._seed_canonical_scorer_name(side_team,scorer) if side_team else None
-            if not canonical and side_team:
-                resolved=self.resolve_footballer_name(version,side_team,scorer)
-                if resolved.get("status") in {"remembered","exact","auto"}:
-                    canonical=str(resolved.get("name") or scorer)
-            canonical=canonical or scorer
+            cache_key=(version,side_team,scorer)
+            if cache_key not in canonical_cache:
+                canonical=self._seed_canonical_scorer_name(side_team,scorer) if side_team else None
+                if not canonical and side_team:
+                    resolved=self.resolve_footballer_name(version,side_team,scorer)
+                    if resolved.get("status") in {"remembered","exact","auto"}:
+                        canonical=str(resolved.get("name") or scorer)
+                canonical_cache[cache_key]=canonical or scorer
+            canonical=canonical_cache[cache_key]
             sn=self._norm_scorer_name(canonical)
             scorer_totals[sn]+=goals
             # Prefer a canonical full roster name over a historical abbreviation.
