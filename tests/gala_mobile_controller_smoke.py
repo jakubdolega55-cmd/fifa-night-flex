@@ -7,5 +7,5 @@ for token in ['galaStart','galaNext','galaReplay','galaReset','/api/v1/gala/${ye
     assert token in api, token
 for token in ['Pilot Gali Awards','PREZENTACJA W TOKU','NA EKRANIE','POWTÓRZ KATEGORIĘ','winner_hold','nominees_revealed']:
     assert token in aw, token
-assert '<AwardsScreen controller={controller}/>' in app
+assert '<AwardsScreen revision={screenRevision} controller={controller}/>' in app
 print('gala mobile controller smoke: PASS')
