@@ -1,0 +1,16 @@
+# R43 — Optymalizacja wydajności
+Baza R42, FIFA Night Flex 1.1.3, Android V16. Wydanie testowe. Bez zmian reguł ELO, DNA, odznak, Awards, klasyfikacji, pasa, finansów i dwumeczów.
+
+## Zmiany
+- Awards i klasyfikacje: wspólny cache w procesie serwera (16 wpisów), kontrolowany rewizją w bazie. Techniczna tabela `flex_stats_revision` i triggery 13 tabel śledzą zmiany transakcyjne. Inicjalizacja automatyczna przy starcie, także na istniejącej bazie. Nie usuwa danych meczów. Przy zmianie podczas obliczenia następuje ponowne przeliczenie, niespójny odczyt nie jest zapisywany w cache. Gala i operacje rozliczeniowe nadal korzystają z odczytów autorytatywnych. Backup 15 tabel pozostaje bez zmian.
+- PWA/APK: pamięć RAM ostatnich publicznych odczytów, 10 s świeżość, do 120 s snapshot przy rewalidacji, limit 40 wpisów. Klucze rozdzielają sezon, profil i parę graczy. Po własnym zapisie lub ręcznym odświeżeniu cache jest czyszczony; zmiany z innego urządzenia mogą być widoczne dopiero przy rewalidacji. Nie przechowuje sterowania LIVE/Galą ani rozliczeń. Jednorazowe opcjonalne podgrzanie Awards i rankingu poza aktywnym turniejem. Nie ma okresowego prefetchu.
+- Inicjalizacja piłkarzy: 2 zbiorcze odczyty zamiast 90, bez nadpisywania istniejących danych. Indeks Events `(tournament_id,match_no,event_order)`; serializacja migracji PostgreSQL blokadą transakcyjną. Osobny test PostgreSQL w GitHub Actions. Kontrola właściwego sezonu przy równoczesnym zamykaniu.
+- Zaktualizowana asercja `gala_mobile_controller_smoke.py`: wymaga przekazania zarówno `revision`, jak i `controller`, zgodnie z interfejsem już w R42. Stary test nie przechodził również na czystym R42. Nie zmieniano logiki Gali.
+
+## Pomiary i testy
+- Pełna końcowa regresja 83/83 skryptów SQLite (w części skryptów stuby brakujących zależności); pierwsze przejście 82/83 przez przestarzałą asercję Gali; ponowne pełne przejście 83/83 po jej aktualizacji. Mobile API PASS. Testy cache klienta, transpilacja 19/19 TS/TSX, herby 14/14 PASS.
+- Lokalny pomiar na fixture R41-B: zimny odczyt Awards 23 SELECT, ciepły 1 SELECT; ciepły endpoint roku 1 SELECT, ciepły endpoint sezonu 3 SELECT. Nie jest to pomiar produkcyjnych czasów. Test seedów: 80 wpisów i 10 rosterów, bez zmian danych, 2 SELECT zamiast 90.
+- PostgreSQL/Neon: nie wykonano lokalnego testu (brak serwera i psycopg). Test w GitHub Actions wymaga jednorazowej bazy PostgreSQL 16. Pełny typecheck Expo, build PWA/EAS, fizyczny telefon i czasy produkcyjne niezweryfikowane. Nie gwarantujemy czasu wybudzenia Rendera. Testy nie dotykały produkcji.
+
+## Wdrożenie
+Zrób backup. Na R42 nałóż jeden patch R42→R43, razem z ukrytym katalogiem .github. Nie wdrażaj roboczych paczek A/B. Najpierw sprawdź CI PostgreSQL i mobile, potem zaktualizuj API/Render, PWA i Streamlit. Migracja tworzy tabelę techniczną, triggery i indeks; konto DB musi mieć prawa do DDL. Sprawdź log startu obu usług. W razie problemu nie usuwaj tabeli ani triggerów ręcznie. Sprawdź zimne i ponowne otwarcie Awards/klasyfikacji, ręczne odświeżenie oraz zmianę wyniku z innego urządzenia na bazie testowej. APK: rozpakuj osobny ZIP i kliknij ZBUDUJ_APK_1_KLIK.cmd; zachowaj dotychczasowe konto i klucz Expo. Wersja 1.1.3 V16 pozostaje.

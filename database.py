@@ -1,5 +1,6 @@
 from __future__ import annotations
 from rivalry import belt_replay, match_preview, competition_rows, duel_outcome
+from awards_cache import init_revision, read_awards
 
 from collections import defaultdict
 from player_ratings import replay_elo, player_dna, pressure_observations, dna_reference
@@ -363,19 +364,24 @@ class Database:
                 id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, kind TEXT NOT NULL,
                 payload_json TEXT NOT NULL, created_at TEXT NOT NULL)""",
             """CREATE INDEX IF NOT EXISTS idx_flex_live_events_tid_created ON flex_live_events (tournament_id, created_at)""",
+            """CREATE INDEX IF NOT EXISTS idx_match_events_tid_no_order ON match_events (tournament_id, match_no, event_order)""",
         ]
         with self.connect() as conn:
+            # Serialize migrations across API and Streamlit at startup.
+            if self.is_postgres:
+                conn.execute("SELECT pg_advisory_xact_lock(1830043)")
             for s in stmts: conn.execute(s)
             self._ensure_match_status_column_conn(conn)
             self._ensure_game_version_column_conn(conn)
             self._seed_scorers_conn(conn)
             self._migrate_double_elim_single_final_conn(conn)
+            init_revision(self, conn)
 
     def _ensure_match_status_column_conn(self, conn) -> None:
         """Add a lightweight terminal status for skipped matches without breaking old databases."""
         if self.is_postgres:
             exists=self._fetchone(conn,
-                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name='matches' AND column_name='match_status' LIMIT 1")
+                "SELECT 1 AS ok FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='matches' AND column_name='match_status' LIMIT 1")
             if not exists:
                 conn.execute("ALTER TABLE matches ADD COLUMN match_status TEXT NOT NULL DEFAULT 'pending'")
         else:
@@ -389,7 +395,7 @@ class Database:
     def _ensure_game_version_column_conn(self, conn) -> None:
         """Version every tournament; historical rows are FC26 by migration policy."""
         if self.is_postgres:
-            exists=self._fetchone(conn, "SELECT 1 AS ok FROM information_schema.columns WHERE table_name='tournaments' AND column_name='game_version' LIMIT 1")
+            exists=self._fetchone(conn, "SELECT 1 AS ok FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='tournaments' AND column_name='game_version' LIMIT 1")
             if not exists:
                 conn.execute("ALTER TABLE tournaments ADD COLUMN game_version TEXT NOT NULL DEFAULT 'FC26'")
         else:
@@ -592,16 +598,21 @@ class Database:
         return {"raw":raw,"name":raw,"status":"unresolved","candidates":[]}
 
     def _seed_scorers_conn(self, conn) -> None:
+        # Two bulk reads instead of one database round trip per seed; keep
+        # existing user-defined rows and ranks intact. Unique keys arbitrate
+        # simultaneous starts of API and Streamlit.
+        existing={(r['normalized_team'],r['normalized_scorer']) for r in self._fetchall(conn,"SELECT normalized_team,normalized_scorer FROM team_scorers")}
+        roster_existing={(r['game_version'],r['normalized_team'],r['normalized_scorer']) for r in self._fetchall(conn,"SELECT game_version,normalized_team,normalized_scorer FROM footballer_rosters")}
         for team, names in SCORER_SEEDS.items():
             nt=self._norm_team_name(team)
             for rank,name in enumerate(names,1):
                 clean=" ".join(str(name or "").strip().split())
                 if not clean: continue
                 ns=self._norm_scorer_name(clean)
-                exists=self._fetchone(conn,"SELECT id FROM team_scorers WHERE normalized_team=? AND normalized_scorer=?",(nt,ns))
-                if exists: continue
-                conn.execute(self._sql("INSERT INTO team_scorers (id,team_name,normalized_team,scorer_name,normalized_scorer,seed_rank,created_at) VALUES (?,?,?,?,?,?,?)"),
+                if (nt,ns) in existing: continue
+                conn.execute(self._sql("INSERT INTO team_scorers (id,team_name,normalized_team,scorer_name,normalized_scorer,seed_rank,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(normalized_team,normalized_scorer) DO NOTHING"),
                              (str(uuid.uuid4()),team,nt,clean,ns,rank,now_iso()))
+                existing.add((nt,ns))
         # Real uses the same scorer seed in both versions: helper-only in FC26, normal wheel club in FC27.
         # Keep a version-aware local roster so abbreviations resolve in the correct EA FC context.
         real_names=SCORER_SEEDS.get(REAL_HELPER_TEAM,[])
@@ -611,10 +622,10 @@ class Database:
                 clean=" ".join(str(name or "").strip().split())
                 if not clean:continue
                 ns=self._norm_scorer_name(clean)
-                exists=self._fetchone(conn,"SELECT id FROM footballer_rosters WHERE game_version=? AND normalized_team=? AND normalized_scorer=?",(version,nt,ns))
-                if exists:continue
-                conn.execute(self._sql("INSERT INTO footballer_rosters (id,game_version,team_name,normalized_team,scorer_name,normalized_scorer,seed_rank,created_at) VALUES (?,?,?,?,?,?,?,?)"),
+                if (version,nt,ns) in roster_existing:continue
+                conn.execute(self._sql("INSERT INTO footballer_rosters (id,game_version,team_name,normalized_team,scorer_name,normalized_scorer,seed_rank,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(game_version,normalized_team,normalized_scorer) DO NOTHING"),
                              (str(uuid.uuid4()),version,REAL_HELPER_TEAM,nt,clean,ns,rank,now_iso()))
+                roster_existing.add((version,nt,ns))
 
     def wildcard_team_suggestions(self, game_version: str = "FC26", team_mode: str = "clubs", fc27_real_banned: bool | None = None) -> list[str]:
         version=normalize_game_version(game_version); mode=effective_team_mode(version,team_mode)
@@ -7449,6 +7460,10 @@ class Database:
             "can_advance":status=="finale" or (status=="running" and display_phase=="winner_hold"),
             "next_label":("ZAKOŃCZ GALĘ" if status=="running" and idx==total-1 else ("ZAMKNIJ GALĘ" if status=="finale" else "NASTĘPNA KATEGORIA")),
         }
+
+    def cached_annual_awards(self, year: int) -> dict:
+        """Revision-checked read for display only; authoritative actions use annual_awards."""
+        return read_awards(self, year)
 
     def annual_awards(self, year: int) -> dict:
         """Live statistical TOP5 for the annual Awards screen.

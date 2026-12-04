@@ -1,7 +1,7 @@
-FIFA NIGHT FLEX — R42 / Android V16
+FIFA NIGHT FLEX — R43 / Android V16
 
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-03_R42.md
-Checkpoint: CHECKPOINT_2026-12-03_PERFORMANCE_UI_R42.md
-Wdrożenie i backup: BACKUP_AND_RELEASE_R36.md + checkpoint R42
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-04_R43.md
+Checkpoint: CHECKPOINT_2026-12-04_PERFORMANCE_R43.md
+Wdrożenie i backup: BACKUP_AND_RELEASE_R36.md + checkpoint R43
 Testy: TEST_STATUS.txt
 Nie zmieniać zasad losowania, odznak, DNA, ELO, pasa ani dwumeczu.

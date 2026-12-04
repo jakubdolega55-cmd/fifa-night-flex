@@ -3346,7 +3346,7 @@ def render_awards(readonly:bool=False):
                 player_winner=next((x.get("name") for x in winners if str(x.get("key") or "")=="player_year"),"—")
                 hist_rows.append({"Sezon":h.get("label") or f"Sezon {h.get('season_no')}","Od":fmt_history_datetime(h.get("started_at")),"Do":fmt_history_datetime(h.get("ended_at")),"Gracz Sezonu":player_winner})
             st.dataframe(pd.DataFrame(hist_rows),hide_index=True,use_container_width=True)
-    data=db.annual_awards(year);overview=data.get("overview") or {};cats=data.get("categories") or [];selections=data.get("selections") or {};nomination_summary=data.get("nomination_summary") or []
+    data=db.cached_annual_awards(year);overview=data.get("overview") or {};cats=data.get("categories") or [];selections=data.get("selections") or {};nomination_summary=data.get("nomination_summary") or []
     c1,c2,c3,c4,c5=st.columns(5)
     c1.metric("🏆 Turnieje",overview.get("tournaments",0));c2.metric("⚔️ 1v1",overview.get("duels",0));c3.metric("🎮 Mecze",overview.get("matches",0));c4.metric("⚽ Gole",overview.get("goals",0));c5.metric("👥 Gracze",overview.get("players",0))
     if not cats:

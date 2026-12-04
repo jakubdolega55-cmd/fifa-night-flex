@@ -2050,7 +2050,11 @@ def _season_payload_or_404(season_no: int) -> dict[str, Any]:
         raise HTTPException(422, "Nieprawidłowy sezon.")
     current=db.current_awards_season(); current_no=int(current.get("season_no") or 1)
     if int(season_no)==current_no:
-        return db.annual_awards(_current_awards_year())
+        data=db.cached_annual_awards(_current_awards_year())
+        if int((data.get("season") or {}).get("season_no") or 0)==int(season_no):
+            return data
+        # Season closed between the navigation read and the calculation.
+        # Never return a new season under the old season's cache key.
     snap=db.awards_season_snapshot(int(season_no))
     if not snap:
         raise HTTPException(404, "Nie znaleziono sezonu Awards.")
@@ -2122,7 +2126,7 @@ def reset_awards_gala_season(season_no: int, authorization: str | None = Header(
 @app.get("/api/v1/awards/{year}")
 def get_awards(year: int) -> dict[str, Any]:
     if year < 2020 or year > 2100: raise HTTPException(422, "Nieprawidłowy rok.")
-    return db.annual_awards(int(year))
+    return db.cached_annual_awards(int(year))
 
 
 @app.get("/api/v1/gala/{year}")

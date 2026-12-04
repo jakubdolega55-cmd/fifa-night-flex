@@ -1,0 +1,2 @@
+# Handoff FIFA Night — R43, 2026-12-04
+Aktualna baza R43 / 1.1.3 / V16. Baza R42 + R43-A/B/C. Wydajność bez zmian zasad. Czytaj `CHECKPOINT_2026-12-04_PERFORMANCE_R43.md`, `TEST_STATUS.txt`, `BACKUP_AND_RELEASE_R36.md`. Końcowa regresja 83/83; PG i pełny Expo jeszcze wymagają weryfikacji. Nie zmieniać zasad ELO, DNA, pasa, dwumeczów, odznak i losowania bez zgody. Robocze checkpointy A/B zachowane wyłącznie jako historia.
