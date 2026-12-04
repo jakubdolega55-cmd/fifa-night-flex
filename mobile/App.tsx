@@ -283,6 +283,26 @@ export default function App() {
     return () => { mounted.current = false; clearInterval(timer); };
   }, [refresh, loadOptions]);
 
+  // One opportunistic warm-up per launch, only when no tournament is active.
+  // No periodic prefetch and no competition with LIVE during a match.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (initializing || !live || live.tournament?.status === 'active' || tab !== 'fifa' || warmed.current) return;
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
+      if(cancelled || tabRef.current!=='fifa' || refreshInFlight.current)return;
+      warmed.current=true;
+      try {
+        const nav=await api.awardsSeasons();
+        if(cancelled || tabRef.current!=='fifa')return;
+        const season=Number(nav?.current?.season_no);
+        if(Number.isInteger(season)&&season>0)await api.awardsSeason(season);
+        if(!cancelled&&tabRef.current==='fifa')await api.playerStats();
+      } catch { /* Prefetch is optional; the visible screen retries normally. */ }
+    },1500);
+    return()=>{cancelled=true;clearTimeout(timer)};
+  },[initializing,Boolean(live),live?.tournament?.status,tab]);
+
   const tournamentActive = live?.tournament?.status === 'active';
   const keepScreenOn = Boolean(keepAwake && controller && tournamentActive);
 
