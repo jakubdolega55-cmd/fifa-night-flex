@@ -12,7 +12,8 @@
     "build:web": "npm run verify:teams && expo export --platform web && node scripts/pwa-postbuild.mjs && node scripts/pwa-verify.mjs",
     "check:web": "tsc --noEmit",
     "verify:web": "node scripts/pwa-verify.mjs",
-    "verify:teams": "node scripts/verify-team-assets.mjs"
+    "verify:teams": "node scripts/verify-team-assets.mjs",
+    "verify:cache": "node scripts/verify-read-cache.mjs"
   },
   "dependencies": {
     "expo": "~57.0.20",

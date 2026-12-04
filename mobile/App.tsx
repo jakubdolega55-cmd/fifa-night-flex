@@ -17,7 +17,7 @@ import {useKeepAwake} from 'expo-keep-awake';
 import FifaScreen from './src/FifaScreen';
 import StatsScreen from './src/StatsScreen';
 import AwardsScreen from './src/AwardsScreen';
-import {api, API_URL} from './src/api';
+import {api, API_URL, clearReadCache} from './src/api';
 import {LiveResponse} from './src/types';
 import {colors} from './src/theme';
 import {Btn, Card, ErrorBox, Muted, Pill, ToggleRow} from './src/ui';
@@ -207,6 +207,8 @@ const tabs:{key:RootTab; label:string; icon:string}[] = [
 
 export default function App() {
   const [tab, setTab] = useState<RootTab>('fifa');
+  const tabRef=useRef<RootTab>('fifa');
+  const [screenRevision,setScreenRevision]=useState(0);
   const [live, setLive] = useState<LiveResponse|null>(null);
   const [options, setOptions] = useState<any>(null);
   const [controller, setController] = useState(false);
@@ -276,7 +278,7 @@ export default function App() {
     // to reduce needless backend/Neon traffic when several phones are connected.
     const timer = setInterval(() => {
       pollTick += 1;
-      if (!refreshInFlight.current && (controllerRef.current || pollTick % 2 === 0)) void refresh();
+      if (tabRef.current==='fifa' && !refreshInFlight.current && (controllerRef.current || pollTick % 2 === 0)) void refresh();
     }, 5000);
     return () => { mounted.current = false; clearInterval(timer); };
   }, [refresh, loadOptions]);
@@ -288,7 +290,7 @@ export default function App() {
     <SafeAreaView style={s.root}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bg}/>
       {keepScreenOn ? <KeepAwakeGate/> : null}
-      <Header controller={controller} refreshing={refreshing} onRefresh={()=>void refresh()}/>
+      <Header controller={controller} refreshing={refreshing} onRefresh={()=>{clearReadCache();if(tabRef.current!=='fifa')setScreenRevision(v=>v+1);void refresh();}}/>
       {connectionError && live ? <View style={s.connectionBar}><Text style={s.connectionBarText}>⚠️ Chwilowo bez połączenia. Pokazuję ostatni odczyt.</Text></View> : null}
       <View style={s.content}>
         {(initializing && !live) || (live && !live.tournament && !options) ? (
@@ -296,16 +298,16 @@ export default function App() {
         ) : tab === 'fifa' ? (
           <FifaScreen live={live} options={options ?? {}} controller={controller} refresh={refresh} setBusy={setBusy}/>
         ) : tab === 'stats' ? (
-          <StatsScreen controller={controller}/>
+          <StatsScreen revision={screenRevision} controller={controller}/>
         ) : tab === 'awards' ? (
-          <AwardsScreen controller={controller}/>
+          <AwardsScreen revision={screenRevision} controller={controller}/>
         ) : (
           <SettingsScreen controller={controller} setController={setController} keepAwake={keepAwake} setKeepAwake={setKeepAwake} connectionError={connectionError} onRefresh={refresh} teamMode={String(options?.team_mode||'clubs')} fc27RealBanned={Boolean(options?.fc27_real_banned)} onOptionsRefresh={loadOptions}/>
         )}
         {busy ? <View style={s.busyOverlay}><View style={s.busyBox}><ActivityIndicator color={colors.green}/><Text style={s.busyText}>Chwila…</Text></View></View> : null}
       </View>
       <View style={s.bottomNav}>
-        {tabs.map(x => <Pressable key={x.key} onPress={()=>setTab(x.key)} style={[s.navItem, tab===x.key && s.navActive]}>
+        {tabs.map(x => <Pressable key={x.key} onPress={()=>{if(tabRef.current===x.key)return;tabRef.current=x.key;setTab(x.key);if(x.key==='fifa')void refresh();}} style={[s.navItem, tab===x.key && s.navActive]}>
           <Text style={s.navIcon}>{x.icon}</Text><Text style={[s.navText, tab===x.key && s.navTextActive]}>{x.label}</Text>
         </Pressable>)}
       </View>
