@@ -26,5 +26,6 @@ jobs:
           node-version: '22.16.0'
       - run: npm install
       - run: npm run verify:teams
+      - run: npm run verify:cache
       - run: npm run check
       - run: npm run build:web
