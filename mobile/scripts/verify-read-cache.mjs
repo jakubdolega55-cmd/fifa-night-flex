@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const source=readFileSync(new URL('../src/readCache.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
-const {cachedRead,clearReadCache,beginWrite,endWrite}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const {cachedRead,peekRead,clearReadCache,beginWrite,endWrite}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 let now=1000,calls=0;
 const originalNow=Date.now;Date.now=()=>now;
 try {
@@ -20,5 +20,16 @@ try {
  assert.equal(fresh,42);assert.equal(await cachedRead('old',async()=>99),42);
  await assert.rejects(cachedRead('error',async()=>{throw new Error('test')}));
  assert.equal(await cachedRead('error',async()=>8),8);
- console.log('PASS R42 read cache: shared requests, expiry, mutation and manual invalidation, old-response fence, retry after failure.');
+ // Snapshot survives the fresh TTL, but revalidation still fetches new data.
+ assert.equal(peekRead('error'),8);
+ now+=10_000;assert.equal(peekRead('error'),8);
+ let resolveUpdate;const update=cachedRead('error',()=>new Promise(r=>{resolveUpdate=r}));await Promise.resolve();
+ assert.equal(peekRead('error'),8);resolveUpdate(9);assert.equal(await update,9);assert.equal(peekRead('error'),9);
+ assert.equal(peekRead('other-season'),undefined);
+ now+=120_000;assert.equal(peekRead('error'),undefined);
+ await cachedRead('nav',async()=>1,0);assert.equal(peekRead('nav'),1);
+ assert.equal(await cachedRead('nav',async()=>2,0),2);
+ beginWrite();assert.equal(peekRead('nav'),undefined);endWrite();
+ assert.equal(peekRead('old'),undefined);
+ console.log('PASS R43 read cache: shared requests, expiry, mutation and manual invalidation, old-response fence, retry after failure.');
 } finally {Date.now=originalNow;clearReadCache();}
