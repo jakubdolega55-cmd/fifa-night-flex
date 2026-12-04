@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {api} from './api';
+import {useStatsRead} from './useStatsRead';
 import {PlayerDevelopment,TournamentCareer} from './PlayerDevelopment';
 import {PlayerRatings} from './PlayerRatings';
 import {ComparePlayers,PlayerBelt} from './Competition';
@@ -17,20 +18,18 @@ const fmtDate=(x:any)=>{const s=String(x||'').slice(0,10);if(!s)return '—';con
 const nameVal=(x:any,key='value',suffix='')=>x?.name?`${x.name} — ${x[key]??'—'}${suffix}`:'—';
 
 function Ranking({open}:{open:(id:string)=>void}){
- const [d,setD]=useState<any>(null),[e,setE]=useState(''),[mode,setMode]=useState<'classic'|'elo'>('classic');
- useEffect(()=>{api.playerStats().then(setD).catch(x=>setE(x.message))},[]);
+ const {data:d,error:e}=useStatsRead('/api/v1/stats/players',api.playerStats);const [mode,setMode]=useState<'classic'|'elo'>('classic');
  return <View style={{gap:9}}><View style={{flexDirection:'row',gap:8}}><Chip label="🏆 Klasyczny" active={mode==='classic'} onPress={()=>setMode('classic')}/><Chip label="⚡ ELO" active={mode==='elo'} onPress={()=>setMode('elo')}/></View>{e?<ErrorBox message={e}/>:null}{mode==='elo'?<><Muted>Od pierwszego oficjalnego meczu • start 1000 • K=32, karne K=16 • bez walkowerów.</Muted>{d&&!(d.elo_ranking||[]).length?<Muted>Brak danych ELO.</Muted>:null}{(d?.elo_ranking||[]).map((p:any)=><Pressable key={p.player_id} onPress={()=>open(p.player_id)}><Card style={s.rank}><Text style={s.rankNo}>{p.rank}</Text><View style={{flex:1}}><Text style={s.name}>{p.name}{d?.belt_holder_id===p.player_id?' 👑':''}</Text><Muted>{p.matches} meczów • rekord {Math.round(p.peak)}</Muted></View><View><Text style={[s.titleNo,{color:colors.green,fontSize:22}]}>{Math.round(p.elo)}</Text><Text style={[s.win,{color:p.last_delta>=0?colors.green:colors.red}]}>{p.last_delta>=0?'+':''}{p.last_delta.toFixed(1)} ELO</Text></View></Card></Pressable>)}</>: (d?.players||[]).map((p:any,i:number)=><Pressable key={p.player_id} onPress={()=>open(p.player_id)}><Card style={s.rank}><Text style={s.rankNo}>{i+1}</Text><View style={{flex:1}}><Text style={s.name}>{p.name}{d?.belt_holder_id===p.player_id?' 👑':''}</Text><Text style={s.sub}>{p.matches} meczów • {p.w}W {p.d}R {p.l}P • {p.gf}:{p.ga}</Text></View><View><Text style={s.titleNo}>🏆 {p.titles}</Text><Text style={s.win}>{p.win_pct}% W</Text></View></Card></Pressable>)}</View>;
 }
 
 function BadgeRanking({open}:{open:(id:string)=>void}){
- const [d,setD]=useState<any>(null),[err,setErr]=useState('');
- useEffect(()=>{let alive=true;api.badgeStats().then(x=>{if(alive)setD(x)}).catch(x=>{if(alive)setErr(x.message)});return()=>{alive=false}},[]);
+ const {data:d,error:err}=useStatsRead('/api/v1/stats/badges',api.badgeStats);
  return <Card><Text style={s.cardTitle}>🎖️ Ranking odznak</Text><Muted>Wszystkie oficjalne rozgrywki • {d?.player_count??'—'} graczy</Muted>{err?<ErrorBox message={err}/>:null}{!d&&!err?<Muted>Ładowanie…</Muted>:null}{d&&!(d.ranking||[]).length?<Muted>Brak oficjalnej historii.</Muted>:null}{(d?.ranking||[]).map((p:any)=><Pressable accessibilityRole="button" key={p.player_id} disabled={p.has_profile===false} onPress={()=>open(p.player_id)} style={{gap:6,paddingVertical:7}}><View style={s.rank}><Text style={s.rankNo}>{p.rank}.</Text><Text style={[s.name,{flex:1}]}>{p.name}</Text><Text style={s.recordValue}>{p.count}/{p.total}</Text></View><View style={{height:6,backgroundColor:colors.border,borderRadius:6,overflow:'hidden',marginLeft:39}}><View style={{height:6,borderRadius:6,backgroundColor:colors.green,width:`${p.total?100*p.count/p.total:0}%`}}/></View></Pressable>)}</Card>;
 }
 
 function Rec({icon,title,value,sub}:{icon:string;title:string;value:string;sub?:string}){return <Card><View style={s.recordHead}><Text style={s.recordIcon}>{icon}</Text><View style={{flex:1}}><Text style={s.cardTitle}>{title}</Text><Text style={s.recordValue}>{value}</Text>{sub?<Text style={s.sub}>{sub}</Text>:null}</View></View></Card>}
 function Records(){
- const [d,setD]=useState<any>(null),[e,setE]=useState('');useEffect(()=>{api.records().then(setD).catch(x=>setE(x.message))},[]);const r=d?.records||{},z=r.detailed_records||{};
+ const {data:d,error:e}=useStatsRead('/api/v1/stats/records',api.records);const r=d?.records||{},z=r.detailed_records||{};
  const pair=(x:any)=>x?`${x.name_a} — ${x.name_b} • ${x.n} meczów (${x.aw}:${x.bw}${x.d?`, ${x.d} remisów`:''})`:'—';
  return <View style={{gap:10}}>{e?<ErrorBox message={e}/>:null}{d&&!Object.keys(r).length?<Card><Muted>Rekordy pojawią się po pierwszych oficjalnych meczach.</Muted></Card>:null}{Object.keys(r).length?<>
   <Rec icon="🏆" title="Najwięcej tytułów" value={r.most_titles?`${r.most_titles.name} — ${r.most_titles.titles}`:'—'}/>
@@ -100,9 +99,9 @@ function RecentMatches({history}:{history:any[]}){
 }
 
 function ProfileModal({id,onClose}:{id:string|null;onClose:()=>void}){
- const [d,setD]=useState<any>(null),[e,setE]=useState(''),[badgeView,setBadgeView]=useState<BadgeView|null>(null);
+ const {data:d,error:e}=useStatsRead(id?`/api/v1/players/${encodeURIComponent(id)}`:null,()=>api.player(id!));const [badgeView,setBadgeView]=useState<BadgeView|null>(null);
  const [careerOpen,setCareerOpen]=useState(false),[archiveId,setArchiveId]=useState<string|null>(null);
- useEffect(()=>{let alive=true;setCareerOpen(false);setArchiveId(null);setBadgeView(null);setD(null);setE('');if(id)api.player(id).then(x=>{if(alive)setD(x)}).catch(x=>{if(alive)setE(x.message)});return()=>{alive=false}},[id]);
+ useEffect(()=>{setCareerOpen(false);setArchiveId(null);setBadgeView(null)},[id]);
  const p=d?.profile||{},a=d?.achievement||{},aw=d?.awards||[],ev=d?.event_stats||{},trophy=d?.trophy_case||{};
  const h2h=(x:any)=>x?`${x.name} • ${x.w}W ${x.d}R ${x.l}P • ${x.gf}:${x.ga}`:'';
  return <Modal visible={!!id} animationType="slide" onRequestClose={onClose}><View style={s.modal}><View style={s.head}><Text style={s.pageTitle}>{p.name||'Profil gracza'}</Text><Pressable onPress={onClose}><Text style={s.close}>×</Text></Pressable></View><ScrollView contentContainerStyle={s.pad}>{e?<ErrorBox message={e}/>:null}{d?<>
@@ -122,7 +121,7 @@ function ProfileModal({id,onClose}:{id:string|null;onClose:()=>void}){
  </>:<Text style={s.sub}>Ładowanie…</Text>}</ScrollView></View></Modal>;
 }
 
-function Players({open}:{open:(id:string)=>void}){const [d,setD]=useState<any>(null);useEffect(()=>{api.playerStats().then(setD).catch(()=>{})},[]);return <View style={{gap:8}}>{(d?.players||[]).map((p:any)=><Pressable key={p.player_id} onPress={()=>open(p.player_id)}><Card style={s.personRow}><View><Text style={s.name}>{p.name}</Text><Text style={s.sub}>{p.matches} meczów • 🏆 {p.titles}</Text></View><Text style={s.arrow}>›</Text></Card></Pressable>)}</View>}
+function Players({open}:{open:(id:string)=>void}){const {data:d}=useStatsRead('/api/v1/stats/players',api.playerStats);return <View style={{gap:8}}>{(d?.players||[]).map((p:any)=><Pressable key={p.player_id} onPress={()=>open(p.player_id)}><Card style={s.personRow}><View><Text style={s.name}>{p.name}</Text><Text style={s.sub}>{p.matches} meczów • 🏆 {p.titles}</Text></View><Text style={s.arrow}>›</Text></Card></Pressable>)}</View>}
 
 function Teams(){const [teams,setTeams]=useState<any[]>([]),[scorers,setScorers]=useState<any[]>([]),[mode,setMode]=useState<'teams'|'scorers'>('teams');useEffect(()=>{api.teamStats().then(x=>setTeams(x.teams||[]));api.scorerStats().then(x=>setScorers(x.scorers||[]))},[]);return <View style={{gap:10}}><HScroll><Chip label="🏟️ Drużyny" active={mode==='teams'} onPress={()=>setMode('teams')}/><Chip label="⚽ Strzelcy EA FC" active={mode==='scorers'} onPress={()=>setMode('scorers')}/></HScroll>{mode==='teams'?teams.map((x:any,i)=><Card key={x.team||i}><View style={s.between}><Text style={s.name}>{i+1}. {x.team}</Text><Pill text={`${x.rating??50}`} tone="blue"/></View><Text style={s.sub}>{x.matches??x.m??0} meczów • {x.w??0}W {x.d??0}R {x.l??0}P • {x.gf??0}:{x.ga??0} • {x.win_pct??0}%</Text></Card>):scorers.map((x:any,i)=><Card key={`${x.name}-${i}`}><View style={s.between}><Text style={s.name}>{i+1}. {x.name}</Text><Text style={s.goals}>{x.goals} ⚽</Text></View><Text style={s.sub}>{x.teams||''} • mecze z golem: {x.matches_scored??0}</Text></Card>)}</View>}
 

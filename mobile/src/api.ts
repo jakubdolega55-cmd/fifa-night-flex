@@ -3,7 +3,7 @@ import {File as ExpoFile} from 'expo-file-system';
 import {fetch as expoFetch} from 'expo/fetch';
 import {deleteStoredItem,getStoredItem,setStoredItem} from './storage';
 import {LiveResponse, SetupResponse} from './types';
-import {cachedRead,clearReadCache,beginWrite,endWrite} from './readCache';
+import {cachedRead,peekRead,clearReadCache,beginWrite,endWrite} from './readCache';
 export {clearReadCache};
 
 const TOKEN_KEY = 'fifa-night-controller-token-v1';
@@ -13,6 +13,16 @@ export const API_URL = rawBaseUrl.replace(/\/$/, '');
 async function tokenHeader(): Promise<Record<string,string>> {
   const token = await getStoredItem(TOKEN_KEY);
   return token ? {Authorization:`Bearer ${token}`} : {};
+}
+
+// These GET handlers expose identical public data to both controller and viewer.
+// No financial settlement, LIVE, Gala, configuration or auth data is snapshotted.
+function publicStatsPath(path:string):boolean {
+  return /^\/api\/v1\/(stats\/(players|badges|records|teams|scorers|belt|compare\/[^/]+\/[^/]+)|players\/[^/]+|awards-season\/\d+|awards-seasons|milestones)$/.test(path);
+}
+const publicKey=(path:string)=>`${API_URL}:public:${path}`;
+export function peekStats<T=any>(path:string):T|undefined {
+  return publicStatsPath(path)?peekRead<T>(publicKey(path)):undefined;
 }
 
 async function jsonRequest<T>(path:string, init:RequestInit={}):Promise<T> {
@@ -31,8 +41,9 @@ async function jsonRequest<T>(path:string, init:RequestInit={}):Promise<T> {
     };
     // Only public read-only aggregates. History, finance/settlement, LIVE, Gala
     // and auth remain uncached, as do all writes and match/AI operations.
-    const cacheable=!write&&(/^(\/api\/v1\/(stats\/|players\/|awards-season\/))/.test(path)||path==='/api/v1/milestones');
-    return await (cacheable?cachedRead(`${auth.Authorization||''}:${path}`,run):run());
+    const cacheable=!write&&publicStatsPath(path);
+    // Season navigation must always revalidate the Gala gate, but concurrent reads can share one request.
+    return await (cacheable?cachedRead(publicKey(path),run,path==='/api/v1/awards-seasons'?0:undefined):run());
   }finally{if(write)endWrite();}
 }
 

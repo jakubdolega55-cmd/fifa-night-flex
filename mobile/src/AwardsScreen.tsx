@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
-import {api} from './api';
+import {api,peekStats} from './api';
+import {useStatsRead} from './useStatsRead';
 import {BeltScreen} from './Competition';
 import {getPng} from './export';
 import {colors} from './theme';
@@ -21,11 +22,10 @@ function CategoryCards({categories,award}:{categories:any[];award:boolean}){
 }
 
 function AwardsSeason({seasonNo,mode}:{seasonNo:number;mode:'awards'|'classifications'}){
-  const [d,setD]=useState<any>(null),[err,setErr]=useState('');
-  useEffect(()=>{let alive=true;setD(null);setErr('');api.awardsSeason(seasonNo).then(x=>{if(alive)setD(x)}).catch(x=>{if(alive)setErr(x.message)});return()=>{alive=false}},[seasonNo]);
+  const {data:d,error:err,pending}=useStatsRead(`/api/v1/awards-season/${seasonNo}`,()=>api.awardsSeason(seasonNo));
   const png=async(which:'awards'|'season',action:'save'|'share')=>{try{await getPng(which==='awards'?`/api/v1/exports/season/${seasonNo}/awards.png`:`/api/v1/exports/season/${seasonNo}/summary.png`,which==='awards'?`fifa-night-awards-sezon-${seasonNo}.png`:`fifa-night-sezon-${seasonNo}.png`,action)}catch(e:any){Alert.alert('Błąd',e.message)}};
   const cats=(d?.categories||[]).filter((c:any)=>mode==='awards'?c.award!==false:c.award===false);
-  return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{d?<>
+  return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{d&&pending?<Text style={s.reason}>Odświeżanie…</Text>:null}{d?<>
     {mode==='awards'?<Card style={s.hero}><Pill text={`AWARDS • SEZON ${seasonNo}`} tone="amber"/><Text style={s.heroTitle}>🏅 Kandydaci LIVE — TOP 5</Text><Muted>Laureatów wybiera organizator.</Muted></Card>:<Card style={s.classHero}><Pill text="KLASYFIKACJE" tone="purple"/><Text style={s.heroTitle}>Dodatkowe tabele sezonu</Text></Card>}
     <View style={s.metrics}><Metric value={d.overview?.tournaments??0} label="Turnieje"/><Metric value={d.overview?.matches??0} label="Mecze"/><Metric value={d.overview?.goals??0} label="Gole"/><Metric value={d.overview?.players??0} label="Gracze"/></View>
     <CategoryCards categories={cats} award={mode==='awards'}/>
@@ -72,10 +72,10 @@ function Milestones(){
 
 export default function AwardsScreen({controller=false,revision=0}:{controller?:boolean;revision?:number}){
   const [mode,setMode]=useState<Mode>('awards');
-  const [seasonNo,setSeasonNo]=useState<number|null>(null),[currentSeasonNo,setCurrentSeasonNo]=useState(1),[seasonErr,setSeasonErr]=useState('');
+  const [seasonNo,setSeasonNo]=useState<number|null>(()=>peekStats('/api/v1/awards-seasons')?.current?.season_no??null),[currentSeasonNo,setCurrentSeasonNo]=useState(()=>Number(peekStats('/api/v1/awards-seasons')?.current?.season_no||1)),[seasonErr,setSeasonErr]=useState('');
   const [galaNavAllowed,setGalaNavAllowed]=useState(false);
   const galaVisible=controller&&seasonNo===currentSeasonNo&&galaNavAllowed;
-  useEffect(()=>{let alive=true;api.awardsSeasons().then(x=>{if(!alive)return;const n=Number(x?.current?.season_no||1);setCurrentSeasonNo(n);setSeasonNo(v=>v??n);setGalaNavAllowed(!!x.gala_nav_visible)}).catch((e:any)=>{if(alive)setSeasonErr(e?.message||String(e))});return()=>{alive=false}},[revision]);
+  useEffect(()=>{let alive=true;setGalaNavAllowed(false);setSeasonErr('');api.awardsSeasons().then(x=>{if(!alive)return;const n=Number(x?.current?.season_no||1);setCurrentSeasonNo(n);setSeasonNo(v=>v==null||v===currentSeasonNo?n:Math.min(v,n));setGalaNavAllowed(!!x.gala_nav_visible)}).catch((e:any)=>{if(alive)setSeasonErr(e?.message||String(e))});return()=>{alive=false}},[revision]);
   useEffect(()=>{if(mode==='gala'&&!galaVisible)setMode('awards')},[galaVisible,mode]);
   const prev=()=>setSeasonNo(n=>Math.max(1,(n??currentSeasonNo)-1));
   const next=()=>setSeasonNo(n=>Math.min(currentSeasonNo,(n??currentSeasonNo)+1));

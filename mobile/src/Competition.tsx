@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {View,Text,Modal,ScrollView,Pressable} from 'react-native';
 import {api} from './api';
+import {useStatsRead} from './useStatsRead';
 import {Card,Btn,Chip,Muted,Metric,HScroll,ErrorBox} from './ui';
 import {colors} from './theme';
 
@@ -26,9 +27,11 @@ function CompareRadar({a,b}:{a:any;b:any}){
  </View></Card>;
 }
 export function ComparePlayers({profile}:{profile:any}){
- const [open,setOpen]=useState(false),[players,setPlayers]=useState<any[]>([]),[other,setOther]=useState(''),[data,setData]=useState<any>(null),[err,setErr]=useState(''),[group,setGroup]=useState('Wyniki');
- useEffect(()=>{if(!open)return;let live=true;api.playerStats().then(x=>{if(live)setPlayers((x.players||[]).filter((p:any)=>p.player_id!==profile.player_id))}).catch(e=>{if(live)setErr(e.message)});return()=>{live=false}},[open,profile.player_id]);
- useEffect(()=>{setData(null);setErr('');if(!open||!other)return;let live=true;api.compare(profile.player_id,other).then(x=>{if(live)setData(x)}).catch(e=>{if(live)setErr(e.message)});return()=>{live=false}},[open,profile.player_id,other]);
+ const [open,setOpen]=useState(false),[other,setOther]=useState(''),[group,setGroup]=useState('Wyniki');
+ const roster=useStatsRead(open?'/api/v1/stats/players':null,api.playerStats);
+ const players=(roster.data?.players||[]).filter((p:any)=>p.player_id!==profile.player_id) as any[];
+ const comparison=useStatsRead(open&&other?`/api/v1/stats/compare/${encodeURIComponent(profile.player_id)}/${encodeURIComponent(other)}`:null,()=>api.compare(profile.player_id,other));
+ const data=comparison.data,err=comparison.error||roster.error;
  return <><Btn title="PORÓWNAJ Z GRACZEM" tone="secondary" onPress={()=>{setOther('');setGroup('Wyniki');setOpen(true)}}/>{open?<Modal visible animationType="slide" onRequestClose={()=>setOpen(false)}><View style={{flex:1,paddingTop:38,backgroundColor:colors.bg}}><View style={{...row,justifyContent:'space-between',paddingHorizontal:16,paddingBottom:8}}><Text style={title}>Porównanie graczy</Text><Pressable onPress={()=>setOpen(false)}><Text style={{color:colors.text,fontSize:32}}>×</Text></Pressable></View><ScrollView contentContainerStyle={{padding:15,gap:10,paddingBottom:40}}><Card><Text style={title}>{profile.name} vs</Text><HScroll>{players.map(p=><Chip key={p.player_id} label={p.name} active={other===p.player_id} onPress={()=>{setGroup('Wyniki');setOther(p.player_id)}}/>)}</HScroll></Card>{err?<ErrorBox message={err}/>:null}{data?<><Card><HScroll>{Array.from(new Set<string>((data.rows||[]).map((r:any)=>String(r.group)))).map(g=><Chip key={g} label={g} active={g===group} onPress={()=>setGroup(g)}/>)}</HScroll></Card>{group==='DNA'?<CompareRadar a={data.a} b={data.b}/>:null}<Card key={group}><Text style={title}>{group}</Text><View style={row}><Text style={{color:group==='DNA'?colors.green:colors.text,flex:1,fontWeight:'900'}}>{data.a.name}</Text><View style={{flex:1}}/><Text style={{color:group==='DNA'?colors.amber:colors.text,flex:1,textAlign:'right',fontWeight:'900'}}>{data.b.name}</Text></View>{data.rows.filter((r:any)=>r.group===group).map((r:any)=><View key={r.label} style={{...row,paddingVertical:7,borderTopWidth:1,borderTopColor:colors.border}}><Text style={{color:group==='DNA'?colors.green:r.better==='a'?colors.green:colors.text,flex:1,fontWeight:'800'}}>{format(r.a)}</Text><Text style={{color:colors.muted,fontSize:11,...center,flex:1.6}}>{r.label}</Text><Text style={{color:group==='DNA'?colors.amber:r.better==='b'?colors.green:colors.text,flex:1,textAlign:'right',fontWeight:'800'}}>{format(r.b)}</Text></View>)}</Card></>:other&&!err?<Muted>Ładowanie…</Muted>:null}</ScrollView></View></Modal>:null}</>;
 }
 function BeltHistory({history}:{history:any[]}){
@@ -41,7 +44,6 @@ export function PlayerBelt({belt}:{belt:any}){
  return <Card><Text style={title}>👑 Pas mistrzowski</Text>{belt?.current?<Text style={{color:colors.amber,fontWeight:'900'}}>AKTUALNY MISTRZ • {belt.streak} obron</Text>:null}<View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><Metric value={belt?.captures??0} label="Zdobycia"/><Metric value={belt?.defenses??0} label="Obrony"/><Metric value={belt?.best_streak??0} label="Rekord serii"/><Metric value={belt?.matches??0} label="Walki o pas"/></View><Btn title={open?'UKRYJ HISTORIĘ':'ZOBACZ HISTORIĘ PASA'} tone="secondary" onPress={()=>setOpen(v=>!v)}/>{open?<BeltHistory history={belt?.history||[]}/>:null}</Card>;
 }
 export function BeltScreen(){
- const [d,setD]=useState<any>(null),[err,setErr]=useState('');
- useEffect(()=>{let active=true;api.belt().then(x=>{if(active)setD(x)}).catch(e=>{if(active)setErr(e.message)});return()=>{active=false}},[]);
+ const {data:d,error:err}=useStatsRead('/api/v1/stats/belt',api.belt);
  return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{d?<><Card style={{backgroundColor:'#292411',borderColor:'#80651b',alignItems:'center'}}><Text style={{fontSize:44}}>👑</Text><Muted center>AKTUALNY MISTRZ</Muted><Text style={{color:colors.amber,fontSize:28,fontWeight:'900',...center}}>{d.holder_name||'Brak mistrza'}</Text><Metric value={d.streak||0} label="Aktualna seria obron"/></Card><Card><Text style={title}>Posiadacze pasa</Text>{(Object.values(d.players||{}) as any[]).filter(x=>x.captures||x.defenses).sort((a,b)=>b.defenses-a.defenses||b.captures-a.captures).map((p,i)=><View key={i} style={{...row,justifyContent:'space-between'}}><Text style={{color:colors.text,fontWeight:'800'}}>{p.name}</Text><Muted>{p.captures} zdobycia • {p.defenses} obron • rekord {p.best_streak}</Muted></View>)}</Card><Card><Text style={title}>Historia walk o pas</Text>{d.seed?<Muted>Pierwszy mistrz: {d.seed.name}{d.seed.official_no?` • FIFA Night #${d.seed.official_no}`:''} • {String(d.seed.completed_at||d.seed.created_at||'').slice(0,10)}</Muted>:null}<BeltHistory history={d.history||[]}/></Card></>:!err?<Muted>Ładowanie…</Muted>:null}</View>;
 }
