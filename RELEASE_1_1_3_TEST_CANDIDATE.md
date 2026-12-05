@@ -1,3 +1,3 @@
-# FIFA Night 1.1.3 — R43 / Android V16
+# FIFA Night 1.1.3 — R44 / Android V16
 
-Kandydat wydania: optymalizacja wydajności. Zobacz CHECKPOINT_2026-12-04_PERFORMANCE_R43.md i TEST_STATUS.txt. Nie potwierdzono PostgreSQL, pełnego buildu ani testów produkcyjnych.
+Hotfix typów TypeScript na bazie R43. Zobacz CHECKPOINT_2026-12-05_APK_TYPESCRIPT_R44.md. Pełny build APK oraz kontrola typów z rzeczywistymi zależnościami niepotwierdzone.
