@@ -13,11 +13,11 @@ export function PlayerDevelopment({history}:{history:CareerRow[]}){
  const scroll=useRef<ScrollView>(null);
  const chronological=useMemo(()=>[...history].reverse(),[history]);
  const rows=limit?chronological.slice(-limit):chronological;
- const m=metrics[metric],placement=m.key==='place';
+ const m=metrics[metric]??metrics[0],placement=m.key==='place';
  const values=rows.map(r=>{const v=r[m.key];return typeof v==='number'&&Number.isFinite(v)?v:null});
  const last=rows[rows.length-1],chosen=rows.find(r=>r.tournament_id===selected)||last;
  const chosenIndex=rows.findIndex(r=>r.tournament_id===chosen?.tournament_id);
- const chosenValue=chosenIndex<0?null:values[chosenIndex];
+ const chosenValue=chosenIndex<0?null:(values[chosenIndex]??null);
  const finite=values.filter((v):v is number=>v!==null);
  const min=placement?1:m.key==='elo'?Math.floor((Math.min(1000,...finite)-20)/20)*20:0;
  const max=placement?Math.max(2,...rows.map(r=>r.player_count||1),...finite):m.key==='win_pct'?100:m.key==='elo'?Math.ceil((Math.max(1000,...finite)+20)/20)*20:Math.max(1,Math.ceil(Math.max(0,...finite)));
@@ -38,8 +38,8 @@ export function PlayerDevelopment({history}:{history:CareerRow[]}){
     <View style={{width:chartWidth,height:graphHeight+top+32,backgroundColor:'#091725',borderRadius:12}}>
      {ticks.map((v,i)=><React.Fragment key={i}><View pointerEvents="none" style={{position:'absolute',left:left-5,right:8,top:y(v),height:1,backgroundColor:'#24384b'}}/><Text style={[st.axis,{top:y(v)-7,left:3}]}>{Number.isInteger(v)?v:v.toFixed(1)}{m.key==='win_pct'?'%':''}</Text></React.Fragment>)}
      {chosenIndex>=0?<View pointerEvents="none" style={{position:'absolute',left:x(chosenIndex)-12,top,width:24,height:graphHeight,backgroundColor:'#153b38',opacity:.65,borderRadius:10}}/>:null}
-     {values.map((v,i)=>{const prev=values[i-1];if(i===0||v===null||prev===null)return null;const dx=x(i)-x(i-1),dy=y(v)-y(prev);const length=Math.hypot(dx,dy);return <View key={`line-${i}`} pointerEvents="none" style={{position:'absolute',width:length,height:3,left:(x(i)+x(i-1)-length)/2,top:(y(v)+y(prev))/2-1.5,backgroundColor:colors.green,borderRadius:2,transform:[{rotate:`${Math.atan2(dy,dx)}rad`}]}}/>})}
-     {values.map((v,i)=><Pressable key={rows[i].tournament_id} accessibilityRole="button" accessibilityLabel={`FIFA Night ${rows[i].official_no}, ${valueLabel(v,m.digits,m.suffix)}`} onPress={()=>setSelected(rows[i].tournament_id)} style={{position:'absolute',top:0,left:x(i)-19,width:38,height:graphHeight+top+32}}>{v!==null?<View style={{position:'absolute',left:i===chosenIndex?12:15,top:y(v)-(i===chosenIndex?7:4),width:i===chosenIndex?14:8,height:i===chosenIndex?14:8,borderRadius:8,backgroundColor:i===chosenIndex?colors.green:'#091725',borderWidth:2,borderColor:colors.green}}/>:null}<Text style={[st.axis,{position:'absolute',left:0,right:0,textAlign:'center',top:graphHeight+top+9,color:i===chosenIndex?colors.green:colors.muted,fontWeight:i===chosenIndex?'900':'500'}]}>#{rows[i].official_no}</Text></Pressable>)}
+     {values.map((v,i)=>{const prev=values[i-1];if(i===0||v===null||prev==null)return null;const dx=x(i)-x(i-1),dy=y(v)-y(prev);const length=Math.hypot(dx,dy);return <View key={`line-${i}`} pointerEvents="none" style={{position:'absolute',width:length,height:3,left:(x(i)+x(i-1)-length)/2,top:(y(v)+y(prev))/2-1.5,backgroundColor:colors.green,borderRadius:2,transform:[{rotate:`${Math.atan2(dy,dx)}rad`}]}}/>})}
+     {rows.map((row,i)=>{const v=values[i]??null;return <Pressable key={row.tournament_id} accessibilityRole="button" accessibilityLabel={`FIFA Night ${row.official_no}, ${valueLabel(v,m.digits,m.suffix)}`} onPress={()=>setSelected(row.tournament_id)} style={{position:'absolute',top:0,left:x(i)-19,width:38,height:graphHeight+top+32}}>{v!==null?<View style={{position:'absolute',left:i===chosenIndex?12:15,top:y(v)-(i===chosenIndex?7:4),width:i===chosenIndex?14:8,height:i===chosenIndex?14:8,borderRadius:8,backgroundColor:i===chosenIndex?colors.green:'#091725',borderWidth:2,borderColor:colors.green}}/>:null}<Text style={[st.axis,{position:'absolute',left:0,right:0,textAlign:'center',top:graphHeight+top+9,color:i===chosenIndex?colors.green:colors.muted,fontWeight:i===chosenIndex?'900':'500'}]}>#{row.official_no}</Text></Pressable>})}
     </View>
    </ScrollView>:<View style={st.empty}><Muted center>Brak zapisanych danych dla tej statystyki w wybranym zakresie.</Muted></View>}
   </View>

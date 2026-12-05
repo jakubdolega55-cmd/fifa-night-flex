@@ -71,7 +71,7 @@ function BadgeGuideModal({visible,onClose,achievement,mode}:{visible:boolean;onC
  const available=badgeGroupOrder.filter(group=>catalog.some((c:any)=>categoryOf(c)===group.key));
  const visibleGroups=mode==='mine'?available.filter(group=>catalog.some((c:any)=>categoryOf(c)===group.key&&unlocked.has(String(c.key)))):available;
  const [activeGroup,setActiveGroup]=useState('career');
- useEffect(()=>{if(visible&&visibleGroups.length&&!visibleGroups.some(g=>g.key===activeGroup))setActiveGroup(visibleGroups[0].key)},[visible,mode,catalog.length,activeGroup,visibleGroups.length]);
+ useEffect(()=>{const firstGroup=visibleGroups[0];if(visible&&firstGroup&&!visibleGroups.some(g=>g.key===activeGroup))setActiveGroup(firstGroup.key)},[visible,mode,catalog.length,activeGroup,visibleGroups.length]);
  const group=visibleGroups.find(g=>g.key===activeGroup)||visibleGroups[0];
  const allItems=group?catalog.filter((c:any)=>categoryOf(c)===group.key):[];
  const items=mode==='mine'?allItems.filter((c:any)=>unlocked.has(String(c.key))):allItems;

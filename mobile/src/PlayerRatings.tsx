@@ -19,7 +19,7 @@ export function PlayerRatings({elo,dna}:{elo?:any;dna?:{axes:Axis[];style:string
  <View onLayout={e=>setWidth(Math.max(1,e.nativeEvent.layout.width))} style={{width:'100%',height:250,alignItems:'center'}}><View style={{width,height:250}}>
  {[25,50,75,100].map(r=>axes.map((a,i)=><Line key={`${r}-${i}`} a={point(i,r*.78)} b={point((i+1)%6,r*.78)} color="#30455e"/>))}
  {axes.map((a,i)=><Line key={`axis-${i}`} a={point(i,0)} b={point(i,78)} color="#30455e"/>)}
- {axes.map((a,i)=>{const next=axes[(i+1)%6];return a.value!=null&&next.value!=null?<Line key={`data-${i}`} a={point(i,a.value*.78)} b={point((i+1)%6,next.value*.78)} color={colors.green} width={2.5}/>:null})}
+ {axes.map((a,i)=>{const next=axes[(i+1)%6];return a.value!=null&&next?.value!=null?<Line key={`data-${i}`} a={point(i,a.value*.78)} b={point((i+1)%6,next.value*.78)} color={colors.green} width={2.5}/>:null})}
  {axes.map((a,i)=>{const p=point(i,a.value==null?0:a.value*.78),label=point(i,i===0||i===3?105:117);return <React.Fragment key={a.key}>{a.value!=null?<View style={{position:'absolute',left:p.x-3.5,top:p.y-3.5,width:7,height:7,borderRadius:4,backgroundColor:colors.green}}/>:null}<View style={{position:'absolute',left:label.x-52*scale,top:label.y-13,width:104*scale,alignItems:'center'}}><Text style={{color:colors.muted,fontSize:10,textAlign:'center'}}>{a.label}</Text><Text style={{color:a.value==null?colors.muted:colors.green,fontWeight:'900',fontSize:13}}>{a.value??'—'}</Text></View></React.Fragment>})}
  </View></View></Card>:null}
  </>;
