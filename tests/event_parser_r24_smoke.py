@@ -117,7 +117,8 @@ print('R24 3:3 + PENS 7:6 PASS')
 # 5) Mobile UI must expose the roster-review gate/confirmation.
 mobile=(ROOT/'mobile/src/FifaScreen.tsx').read_text(encoding='utf-8')
 assert 'unresolvedScorers' in mobile and 'POTWIERDŹ PIŁKARZA' in mobile
-assert 'footballer_resolution:undefined,footballer_confirmed:true' in mobile
+assert 'footballer_name:v,footballer_confirmed:true' in mobile
+assert 'footballer_resolution:undefined' not in mobile  # R45: preserve OCR alias on correction
 print('R24 MOBILE REVIEW UI PASS')
 
 print('PASS R24 EVENT PARSER TARGETED SMOKE')

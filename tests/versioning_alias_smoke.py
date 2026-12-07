@@ -89,8 +89,10 @@ def alias_test(db):
     r=db.resolve_footballer_name('FC27','PSG','J. Neves')
     assert r['status']=='auto' and r['name']=='João Neves',r
     r2=db.resolve_footballer_name('FC27','PSG','J. Neves')
-    assert r2['status']=='remembered' and r2['name']=='João Neves',r2
-    print('PASS unique abbreviation auto-resolves and is remembered')
+    assert r2['status']=='auto' and r2['name']=='João Neves',r2
+    db.learn_saved_event_names('FC27','PSG',{'event_type':'normal_goal','footballer_name':r['name'],'footballer_resolution':r})
+    assert db.resolve_footballer_name('FC27','PSG','J. Neves')['status']=='remembered'
+    print('PASS unique abbreviation resolves read-only and is remembered after save')
 
     db.add_team_scorers('Alias FC',['John Smith','James Smith'])
     amb=db.resolve_footballer_name('FC27','Alias FC','J. Smith')
