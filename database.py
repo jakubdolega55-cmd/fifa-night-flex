@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import json
+import hashlib
+from event_validation import _normalize_events_for_save
 import os
 from pathlib import Path
 import random
@@ -545,6 +547,26 @@ class Database:
                 canonical_name=excluded.canonical_name,normalized_canonical=excluded.normalized_canonical,team_name=excluded.team_name"""),
                 (str(uuid.uuid4()),version,team,nt,alias,na,canonical,nc,now_iso()))
 
+    def learn_saved_event_names(self, game_version: str, team_name: str, event: dict) -> None:
+        """Learn explicit corrections and accepted unambiguous aliases only after saving.
+
+        Keep the original OCR name and team, and never train a different team if
+        the operator moved the event. An observed name without a known canonical
+        counterpart remains an observation, not an invented full name.
+        """
+        if str(event.get("event_type") or "") not in {"normal_goal","penalty_goal","own_goal","penalty_miss","yellow_card","red_card","injury","substitution"}:return
+        for name_key,res_key in (("footballer_name","footballer_resolution"),("related_footballer_name","related_footballer_resolution")):
+            res=event.get(res_key) if isinstance(event.get(res_key),dict) else {}
+            source_team=str(res.get("team") or "").strip()
+            if source_team and self._norm_team_name(source_team)!=self._norm_team_name(team_name):continue
+            alias=str(res.get("raw") or "").strip(); canonical=str(event.get(name_key) or "").strip()
+            if not alias or not canonical:continue
+            # Explicit confirmation of an uncertain name also avoids asking again.
+            # Never persist an unconfirmed self-alias from a mere observed name.
+            confirmed=(name_key=="footballer_name" and bool(event.get("footballer_confirmed")))
+            if self._norm_scorer_name(alias)!=self._norm_scorer_name(canonical) or (confirmed and res.get("status") in {"unresolved","ambiguous","observed"}):
+                self.remember_footballer_alias(game_version,team_name,alias,canonical)
+
     def resolve_footballer_name(self, game_version: str, team_name: str, raw_name: str) -> dict:
         """Resolve EA abbreviations such as ``J. Neves`` against the local team roster.
 
@@ -592,7 +614,6 @@ class Database:
         candidates=list(dict.fromkeys(candidates))[:8]
         if len(candidates)==1:
             canonical=candidates[0]
-            self.remember_footballer_alias(version,team,raw,canonical)
             return {"raw":raw,"name":canonical,"status":"auto","candidates":candidates}
         if len(candidates)>1:return {"raw":raw,"name":raw,"status":"ambiguous","candidates":candidates}
         return {"raw":raw,"name":raw,"status":"unresolved","candidates":[]}
@@ -2186,7 +2207,7 @@ class Database:
         if fmt=="groups10_sf": return 2
         return None
 
-    def _group_fair_play_conn(self, conn, tid: str, group: str) -> dict[str,int]:
+    def _group_fair_play_conn(self, conn, tid: str, group: str, extra: dict | None=None, matches: list[dict] | None=None) -> dict[str,int]:
         """Fair-play penalty points from group-stage card events.
 
         Yellow = 1, red = 3. If the event feed contains a yellow followed by a red
@@ -2195,15 +2216,27 @@ class Database:
         players=self._fetchall(conn,"SELECT player_id FROM tournament_players WHERE tournament_id=? AND group_name=?",(tid,group))
         out={str(r["player_id"]):0 for r in players}
         rows=self._fetchall(conn,"""
-            SELECT me.actor_player_id,me.event_type
+            SELECT me.actor_player_id,me.event_type,m.match_no,m.played_at
             FROM match_events me
             JOIN matches m ON m.tournament_id=me.tournament_id AND m.match_no=me.match_no
             WHERE me.tournament_id=? AND m.group_name=? AND me.event_type IN ('yellow_card','red_card')
         """,(tid,group))
+        if extra is None: _,extra=self._meta_extra_conn(conn,tid)
+        frozen=extra.get('historical_event_fair_play') or {}
+        active_frozen={}
+        if frozen:
+            if matches is None: matches=self._fetchall(conn,"SELECT match_no,played_at FROM matches WHERE tournament_id=? AND group_name=? AND home_score IS NOT NULL",(tid,group))
+            for m in matches:
+                key=str(m['match_no']);saved=frozen.get(key) or {}
+                if saved and saved.get('played_at')==str(m.get('played_at') or ''): active_frozen[key]=saved.get('points') or {}
         for r in rows:
+            if str(r['match_no']) in active_frozen: continue
             pid=str(r.get("actor_player_id") or "")
             if pid not in out: continue
             out[pid]+=1 if str(r.get("event_type"))=="yellow_card" else 3
+        for points in active_frozen.values():
+            for pid,value in points.items():
+                if pid in out: out[pid]+=int(value)
         return out
 
     def _group_is_complete_conn(self, conn, tid: str, group: str) -> bool:
@@ -2383,11 +2416,11 @@ class Database:
         # Tables must only use their own league/group phase. Knockout matches must never alter an already-finished table.
         matches = [m for m in self._matches_conn(conn,tid) if m.get("group_name") == group]
         ids = [p["player_id"] for p in players]; ties = {p["player_id"]:int(p["tie_order"]) for p in players}; names={p["player_id"]:p["name"] for p in players}; teams={p["player_id"]:p["team"] for p in players}
-        fair=self._group_fair_play_conn(conn,tid,group) if group not in ("L","S","F3") else {}
-        lot={}
+        lot={};_extra={}
         if group not in ("S","F3"):
             _meta,_extra=self._meta_extra_conn(conn,tid)
             lot=dict(((_extra.get("group_lot_order") or {}).get(group) or {}))
+        fair=self._group_fair_play_conn(conn,tid,group,_extra,matches) if group not in ("L","S","F3") else {}
         rows = group_table(ids,matches,ties,fair,lot)
         for r in rows: r["name"]=names[r["player_id"]]; r["team"]=teams[r["player_id"]]
         return rows
@@ -3542,6 +3575,137 @@ class Database:
             except Exception:r["source_images"]=[]
             r["synthetic_de"]=bool(int(r.get("synthetic_de") or 0))
         return rows
+
+    def _event_edit_snapshot_conn(self, conn, tid: str, match_no: int) -> dict:
+        t=self._fetchone(conn,"SELECT status,game_version FROM tournaments WHERE id=?",(tid,))
+        if not t or t.get("status") not in ("active","completed","abandoned"):
+            raise ValueError("Nie znaleziono rozegranej rozgrywki.")
+        m=next((x for x in self._matches_conn(conn,tid) if int(x["match_no"])==int(match_no)),None)
+        if not m or m.get("home_score") is None or m.get("away_score") is None or m.get("match_status") in ("forfeit","skipped","saving"):
+            raise ValueError("Events można edytować tylko w faktycznie rozegranym meczu.")
+        meta=self._fetchone(conn,"SELECT format_key FROM flex_tournament_meta WHERE tournament_id=?",(tid,)) or {}
+        events=self._fetchall(conn,"SELECT * FROM match_events WHERE tournament_id=? AND match_no=? ORDER BY event_order,id",(tid,match_no))
+        scorers=self._fetchall(conn,"SELECT * FROM match_scorers WHERE tournament_id=? AND match_no=? ORDER BY id",(tid,match_no))
+        revision=hashlib.sha256(json.dumps([m.get(k) for k in ('home_score','away_score','home_penalties','away_penalties','home_player_id','away_player_id','home_team','away_team','played_at','match_status')]+[events,scorers],sort_keys=True,default=str).encode()).hexdigest()
+        for e in events:
+            try:e['source_images']=json.loads(e.get('source_images_json') or '[]')
+            except (TypeError,ValueError):e['source_images']=[]
+            e['synthetic_de']=bool(e.get('synthetic_de'))
+        return {'match':m,'events':events,'scorers':scorers,'revision':revision,'format_key':meta.get('format_key',''),'game_version':t.get('game_version')}
+
+    def event_edit_snapshot(self, tid: str, match_no: int) -> dict:
+        with self.connect() as conn:
+            return self._event_edit_snapshot_conn(conn,tid,int(match_no))
+
+    def edit_completed_events(self, tid: str, match_no: int, revision: str, events: list[dict]) -> dict:
+        """Edit only timeline/scorers. No result, bracket, finance or absence replay.
+
+        Preserve the original group fair-play contribution for already adjudicated
+        play, separately from corrected statistics. Reject stale edits atomically.
+        """
+        match_no=int(match_no)
+        if not isinstance(events,list) or len(events)>250: raise ValueError("Za dużo zdarzeń.")
+        allowed={'normal_goal','penalty_goal','own_goal','penalty_miss','yellow_card','red_card','injury','substitution'}
+        if any(not isinstance(e,dict) or e.get('event_type') not in allowed for e in events):
+            raise ValueError("Nieprawidłowy rodzaj zdarzenia.")
+        for e in events:
+            label=str(e.get('minute_label') or '').strip().rstrip("’′'")
+            if label and not re.fullmatch(r'\d{1,3}(?:\s*\+\s*\d{1,2})?',label):raise ValueError("Nieprawidłowa minuta zdarzenia.")
+        with self.connect() as conn:
+            if self.is_postgres:
+                self._fetchone(conn,"SELECT match_no FROM matches WHERE tournament_id=? AND match_no=? FOR UPDATE",(tid,match_no))
+            else: conn.execute("BEGIN IMMEDIATE")
+            old=self._event_edit_snapshot_conn(conn,tid,match_no)
+            if old['revision']!=revision: raise MatchAlreadyDecidedError("Events lub wynik zmieniły się na innym urządzeniu. Otwórz edycję ponownie.")
+            m=old['match'];fmt=str(old['format_key']);hs=int(m['home_score']);ass=int(m['away_score'])
+            # Missing old timeline is not a reason to invent scorers. Card-only
+            # corrections may keep an incomplete legacy timeline and its scorer list.
+            normalized,validation=_normalize_events_for_save(m,fmt,hs,ass,events,allow_incomplete=True)
+            goal_types={'normal_goal','penalty_goal','own_goal'}
+            def goal_signature(rows):
+                def label(e):
+                    value=str(e.get('minute_label') or '').strip().rstrip("’′'")
+                    if value:return value.replace(' ','')
+                    if e.get('minute') is None:return ''
+                    return str(e['minute'])+('+'+str(e['stoppage']) if e.get('stoppage') is not None else '')
+                return sorted((str(e.get('event_type')),str(e.get('actor_player_id')),str(e.get('footballer_name') or '').strip(),label(e),bool(e.get('synthetic_de'))) for e in rows if e.get('event_type') in goal_types)
+            changed_goals=goal_signature(old['events'])!=goal_signature(normalized)
+            if changed_goals and not validation['complete']:
+                raise ValueError("Aby zmienić gole, uzupełnij wszystkie bramki zgodnie z zapisanym wynikiem. Same kartki można poprawić bez uzupełniania starych strzelców.")
+            # Keep the original contribution per played match, not a whole group:
+            # future matches and replays still contribute normally.
+            if m.get('stage')=='GROUP' and m.get('group_name'):
+                if self.is_postgres: self._fetchone(conn,"SELECT tournament_id FROM flex_tournament_meta WHERE tournament_id=? FOR UPDATE",(tid,))
+                _,extra=self._meta_extra_conn(conn,tid)
+                freeze=extra.setdefault('historical_event_fair_play',{})
+                key=str(match_no);stamp=str(m.get('played_at') or '')
+                if freeze.get(key,{}).get('played_at')!=stamp:
+                    counts={}
+                    for e in old['events']:
+                        if e.get('event_type') in ('yellow_card','red_card'):
+                            pid=str(e.get('actor_player_id') or '')
+                            counts[pid]=counts.get(pid,0)+(1 if e['event_type']=='yellow_card' else 3)
+                    freeze[key]={'played_at':stamp,'points':counts}
+                    conn.execute(self._sql("UPDATE flex_tournament_meta SET extra_json=? WHERE tournament_id=?"),(json.dumps(extra),tid))
+            self._save_match_events_conn(conn,tid,match_no,normalized)
+            if changed_goals:
+                scorers=self._aggregate_scorers_from_events(normalized,str(m['home_player_id']),str(m['away_player_id']),str(m.get('home_team') or ''),str(m.get('away_team') or ''))
+                self._save_scorers_conn(conn,tid,match_no,hs,ass,scorers)
+        # Learn only after successful commit, using original club provenance.
+        for raw in events:
+            actor=str(raw.get('actor_player_id') or '')
+            side='home' if actor==str(m['home_player_id']) else 'away'
+            team=str(m.get(side+'_team') or '')
+            if team:
+                try: self.learn_saved_event_names(old['game_version'],team,raw)
+                except Exception: pass  # The committed correction is authoritative.
+        return self.event_edit_snapshot(tid,match_no)
+
+    def events_integrity_report(self) -> dict:
+        """Read-only inspection of stored official Events. No guesses about card color."""
+        with self.connect() as conn:
+            matches=self._official_matches_conn(conn)
+            statuses={str(x['id']):x['status'] for x in self._fetchall(conn,"SELECT id,status FROM tournaments WHERE is_test=0")}
+            events=self._fetchall(conn,"SELECT me.* FROM match_events me JOIN tournaments t ON t.id=me.tournament_id WHERE t.is_test=0 AND t.status IN ('active','completed','abandoned')")
+            scorers=self._fetchall(conn,"SELECT ms.* FROM match_scorers ms JOIN tournaments t ON t.id=ms.tournament_id WHERE t.is_test=0 AND t.status IN ('active','completed','abandoned')")
+        event_by=defaultdict(list);scorer_by=defaultdict(list)
+        for e in events:event_by[(str(e['tournament_id']),int(e['match_no']))].append(e)
+        for e in scorers:scorer_by[(str(e['tournament_id']),int(e['match_no']))].append(e)
+        issues=[];legacy=0;aliases={};name_variants=defaultdict(set)
+        def add(m,kind,detail):
+            issues.append({'tournament_id':m['tournament_id'],'match_no':m['match_no'],'tournament_status':statuses.get(str(m['tournament_id'])),'played_at':m.get('played_at'),'home_name':m.get('home_name'),'away_name':m.get('away_name'),'kind':kind,'detail':detail})
+        for m in matches:
+            key=(str(m['tournament_id']),int(m['match_no']));rows=event_by[key];stored=scorer_by[key]
+            if not rows:legacy+=1
+            home,away=str(m['home_player_id']),str(m['away_player_id']);expected=self._stats_score_pair(m)
+            counts=[0,0];actual=defaultdict(int);seen=set()
+            for e in rows:
+                typ=e.get('event_type');actor=str(e.get('actor_player_id') or '');credit=str(e.get('credited_player_id') or '')
+                if actor not in (home,away):add(m,'invalid_actor','Zdarzenie bez poprawnego przypisania do uczestnika.')
+                sig=(typ,e.get('minute'),e.get('stoppage'),actor,self._norm_scorer_name(e.get('footballer_name')),self._norm_scorer_name(e.get('related_footballer_name')))
+                if sig in seen:add(m,'possible_duplicate','Powtórzony identyczny wpis Events — do sprawdzenia na zdjęciu.')
+                seen.add(sig)
+                if typ in ('normal_goal','penalty_goal','own_goal') and not e.get('synthetic_de'):
+                    if credit not in (home,away):add(m,'invalid_credit','Gol nieprzypisany do gracza.')
+                    else:
+                        side='home' if credit==home else 'away';counts[0 if side=='home' else 1]+=1
+                        if typ!='own_goal':
+                            if not str(e.get('footballer_name') or '').strip():add(m,'missing_scorer','Gol bez nazwiska strzelca.')
+                            actual[(side,self._norm_scorer_name(e.get('footballer_name')))]+=1
+            stored_counts=defaultdict(int)
+            for x in stored:
+                name=str(x.get('scorer_name') or '').strip();team=str(x.get('team_name') or '').strip();side=str(x.get('side') or '')
+                stored_counts[(side,self._norm_scorer_name(name))]+=int(x.get('goals') or 0)
+                lookup=(normalize_game_version(m.get('game_version')),team,name)
+                if lookup not in aliases:aliases[lookup]=self.resolve_footballer_name(*lookup)
+                res=aliases[lookup]
+                if res.get('status') in ('remembered','exact','auto'):
+                    name_variants[(lookup[0],team,str(res.get('name') or name))].add(name)
+            if rows and tuple(counts)!=expected:add(m,'incomplete_or_excess_goals',f"Events: {counts[0]}:{counts[1]}, wynik z gry: {expected[0]}:{expected[1]}. Może to być niepełny zapis historyczny.")
+            elif rows and dict(actual)!=dict(stored_counts):add(m,'scorer_mismatch','Lista strzelców różni się od kompletnego przebiegu Events.')
+            if any(sum(v for (side,_),v in stored_counts.items() if side==x)>expected[n] for n,x in enumerate(('home','away'))):add(m,'excess_scorers','Liczba goli strzelców przekracza wynik z gry.')
+        variants=[{'game_version':v,'team':t,'canonical':n,'variants':sorted(names)} for (v,t,n),names in name_variants.items() if len(names)>1]
+        return {'matches_checked':len(matches),'without_events':legacy,'issues':issues,'known_name_variants':variants}
 
     def _upsert_match_summary_stats_conn(self, conn, tid: str, match_no: int, game_version: str, parser_version: str, stats: dict, confidence: dict | None = None) -> None:
         stamp=now_iso()
@@ -5059,6 +5223,9 @@ class Database:
             conn.execute(self._sql("UPDATE matches SET home_player_id=NULL,away_player_id=NULL WHERE tournament_id=? AND home_score IS NULL AND COALESCE(match_status,'pending')='pending'"),(tid,))
             conn.execute(self._sql("UPDATE tournaments SET status='active',phase='active',champion_player_id=NULL,completed_at=NULL WHERE id=?"),(tid,))
             meta,extra=self._meta_extra_conn(conn,tid);fmt=meta["format_key"]
+            if extra.get("historical_event_fair_play"):
+                extra["historical_event_fair_play"].pop(str(no),None)
+                if not extra["historical_event_fair_play"]:extra.pop("historical_event_fair_play",None)
             last_stage=str(last.get("stage") or "")
             undone_group=str(last.get("group_name") or "") if last_stage in ("GROUP","LEAGUE") else ""
             reset_tiebreak_draws=False
@@ -7291,7 +7458,7 @@ class Database:
             if c.get("fouls_total") is not None:winner.append(f"{int(c.get('fouls_total'))} fauli w {int(c.get('fouls_matches') or 0)} meczach Summary")
         elif key=="universal":
             teaser=[f"{int(c.get('teams_count') or 0)} różnych drużyn"]
-            winner=[f"{int(c.get('successful_teams') or 0)}/{int(c.get('teams_count') or 0)} drużyn z sukcesem • {pct(c.get('successful_team_pct'))}",
+            winner=[f"{int(c.get('successful_teams') or 0)}/{int(c.get('teams_count') or 0)} drużyn z finałem • {pct(c.get('successful_team_pct'))}",
                     f"różnorodność: {int(c.get('teams_count') or 0)} drużyn • W% {pct(c.get('win_pct'))}"]
         elif key=="comeback_king":
             _cw=int(c.get('comeback_wins') or 0); _cd=int(c.get('comeback_draws') or 0); _cp=float(c.get('comeback_points') or 0)
@@ -7519,6 +7686,12 @@ class Database:
                 WHERE t.status IN ('active','completed','abandoned') AND t.is_test=0 AND fm.format_key<>'duel1v1'
                 GROUP BY tp.player_id""")
             finance_ledger,finance_names,_jp=self._finance_ledger_conn(conn)
+            # Final Three has no standalone FINAL; use the actual table including
+            # the recorded tie-break. Only completed editions award top-two success.
+            final3_success = {
+                str(e["id"]): {str(r["player_id"]) for r in self._final3_table_conn(conn, str(e["id"]))[:2]}
+                for e in events if e.get("format_key") == "groups9_barrage_final3" and e.get("status") == "completed"
+            }
 
         event_by={str(e["id"]):e for e in events}; tournament_ids={tid for tid,e in event_by.items() if str(e.get("format_key"))!='duel1v1'}
         completed_tournament_ids={tid for tid,e in event_by.items() if tid in tournament_ids and str(e.get("status") or "")=="completed"}
@@ -8483,31 +8656,33 @@ class Database:
             version=normalize_game_version((event_by.get(tid) or {}).get("game_version"))
             if version=="FC26" and self._is_helper_team(team):
                 continue
-            if fmt.startswith("double"):
-                success=bool(stages & {"WB_FINAL","LB_FINAL","FINAL","RESET_FINAL"})
-            elif fmt.startswith(("groups","swiss","knockout")):
-                success=bool(stages & {"SF","FINAL","RESET_FINAL"})
+            if fmt == "groups9_barrage_final3":
+                success = pid in final3_success.get(tid, set())
             else:
-                # Formaty ligowe nie mają wyjścia z grupy — sukces oznacza dojście do finału.
-                success=bool(stages & {"FINAL","RESET_FINAL"})
+                # SF, barrage, WB/LB finals do not qualify. Only the main final.
+                success = bool(stages & {"FINAL", "RESET_FINAL"})
+            # A completed title also qualifies (including a final settled by walkover),
+            # but a team without any official played match cannot enter the numerator.
+            if tid in completed_tournament_ids and str(event_by[tid].get("champion_player_id") or "") == pid:
+                success = True
             if success:
                 successful_teams[pid].add(self._norm_team_name(team))
         items=[]
         for pid,v in ps.items():
-            good=len(successful_teams.get(pid,set()))
+            good=len(successful_teams.get(pid,set()).intersection(v["teams"]))
             starts=len(participant_tournaments[pid])
             if v["m"]>=5 and len(v["teams"])>=2:
                 teams_count=len(v["teams"]);success_rate=good/teams_count*100
-                score=success_rate*.45+min(teams_count,6)*7+pc(pid,v)*.15
+                score=success_rate*.55+min(teams_count,6)*5+pc(pid,v)*.15
                 items.append(cand(
                     pid,score,
-                    f"różne drużyny: {teams_count} • z sukcesem: {good}/{teams_count} ({success_rate:.1f}%) • W% {pc(pid,v)}",
+                    f"różne drużyny: {teams_count} • z finałem: {good}/{teams_count} ({success_rate:.1f}%) • W% {pc(pid,v)}",
                     teams_count=teams_count,successful_teams=int(good),successful_team_pct=round(success_rate,1),starts=int(starts),win_pct=pc(pid,v),matches=int(v["m"])
                 ))
         add(
             "universal",
             "🔄 Najbardziej Uniwersalny Gracz",
-            "Liczy się różnorodność oraz procent użytych drużyn, którymi osiągnięto sukces. Sama liczba startów nie daje punktów. Minimum 5 oficjalnych meczów turniejowych i co najmniej 2 różne drużyny.",
+            "Główny finał lub tytuł (Final Three: miejsca 1–2). 55% odsetek drużyn z sukcesem, 30% różnorodność (maks. 6 drużyn), 15% wygrane. Minimum 5 oficjalnych meczów turniejowych i 2 różne drużyny.",
             items
         )
         items=[]

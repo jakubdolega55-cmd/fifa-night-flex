@@ -43,6 +43,7 @@ FC27_NATIONAL_WILDCARD_SUGGESTIONS = [
 # In FC27 clubs Real is intentionally handicapped more strongly than PSG because
 # it proved too dominant in live play. National teams keep their existing values.
 FC27_CLUB_PSG_MULTIPLIER = {1: 0.40, 2: 0.60}
+FC27_STRONG_CLUBS = ("PSG", "FC Barcelona", "Real Madryt")
 FC27_CLUB_REAL_MULTIPLIER = {1: 0.25, 2: 0.45}
 # Backwards-compatible alias for older imports/tests that treated PSG + Real alike.
 FC27_CLUB_STRONG_TEAM_MULTIPLIER = FC27_CLUB_PSG_MULTIPLIER
@@ -193,6 +194,8 @@ def _strong_team_key(team: str) -> str:
     aliases={
         "paris saint germain":"psg",
         "real madrid":"real madryt",
+        "barcelona":"fc barcelona",
+        "barça":"fc barcelona",
         "spain":"hiszpania",
         "brazil":"brazylia",
     }
@@ -206,7 +209,7 @@ def strong_team_multiplier(team: str, placement: int | None, game_version: str, 
     if version=="FC27" and mode=="clubs":
         if key=="real madryt":
             return FC27_CLUB_REAL_MULTIPLIER.get(place,1.0)
-        if key=="psg":
+        if key in {"psg", "fc barcelona"}:
             return FC27_CLUB_PSG_MULTIPLIER.get(place,1.0)
         return 1.0
     if version=="FC27" and mode=="national" and key in {"hiszpania","brazylia"}:
@@ -368,7 +371,7 @@ def weighted_fixed_team_matching(player_ids: list[str], fixed_teams: list[str], 
 
     Every permutation remains possible. Previous top finishers are gently nudged
     toward currently weaker teams. Extra strong-team soft handicaps apply to
-    PSG+Real in FC27 clubs and Spain+Brazil in FC27 national-team mode.
+    PSG+Barcelona+Real in FC27 clubs and Spain+Brazil in FC27 national-team mode.
     Repeating exactly the same team as the immediately previous tournament keeps
     10% of normal weight, never zero.
     """
@@ -392,8 +395,8 @@ def weighted_fixed_team_matching(player_ids: list[str], fixed_teams: list[str], 
                 w*=0.10
             mult=strong_team_multiplier(team,placements.get(pid),game_version,team_mode)
             # When the optional FC27 Real ban is active, City moves onto the wheel
-            # but does NOT inherit Real's strong-team handicap. PSG is then the only
-            # strong club receiving the extra previous-finalist soft handicap.
+            # but does NOT inherit Real's strong-team handicap. PSG and Barcelona retain
+            # the extra previous-finalist soft handicap.
             w*=mult
             w*=fc27_real_player_multiplier(team,pid,game_version,team_mode,real_handicap_by_player_id)
         opts.append((perm,w))

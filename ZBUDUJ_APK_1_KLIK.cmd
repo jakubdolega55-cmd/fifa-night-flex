@@ -1,11 +1,11 @@
 @echo off
 setlocal
-title FIFA NIGHT R44 - APK V16
+title FIFA NIGHT R45 - APK V16
 cd /d "%~dp0mobile" || goto :err
 set "EAS_NO_VCS=1"
 set "EAS_PROJECT_ROOT=%CD%"
 echo ======================================================
-echo FIFA NIGHT FLEX 1.1.3 / R44 / Android V16
+echo FIFA NIGHT FLEX 1.1.3 / R45 / Android V16
 echo APK build - Expo EAS (cloud)
 echo ======================================================
 where node >nul 2>nul || goto :node_missing

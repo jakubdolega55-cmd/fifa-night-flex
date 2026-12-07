@@ -390,7 +390,7 @@ def render_fc27_real_ban_settings():
     current=db.fc27_real_banned_setting()
     if current:
         st.warning("Ban jest WŁĄCZONY dla nowych turniejów FC27 (kluby): Manchester City jest na kole zamiast Realu.")
-        st.caption("Koło: Manchester City • PSG • Bayern Monachium • FC Barcelona • Arsenal. Real nie może wtedy wejść również jako Wild Card. Przy tym wariancie tylko PSG zachowuje handicap „mocnej drużyny”.")
+        st.caption("Koło: Manchester City • PSG • Bayern Monachium • FC Barcelona • Arsenal. Real nie może wtedy wejść również jako Wild Card. Przy tym wariancie PSG i Barcelona zachowują handicap „mocnej drużyny”.")
         action_label="✅ PRZYWRÓĆ REAL MADRYT NA KOŁO"
     else:
         st.info("Ban jest WYŁĄCZONY: Real Madryt jest na kole, a Manchester City jest pierwszym Wild Cardem.")
@@ -1553,6 +1553,7 @@ def _prepare_scan_events_for_save(data:dict, edited_rows:list[dict]) -> list[dic
             "source_images":list(row.get("source_images") or []),
             "footballer_resolution":row.get("footballer_resolution") if isinstance(row.get("footballer_resolution"),dict) else None,
             "footballer_confirmed":bool(row.get("footballer_confirmed")),
+            "related_footballer_resolution":row.get("related_footballer_resolution") if isinstance(row.get("related_footballer_resolution"),dict) else None,
         })
     out.sort(key=_scan_event_sort_key)
     for idx,e in enumerate(out,1):e["event_order"]=idx
@@ -1582,7 +1583,7 @@ def _scan_goal_validation_for_save(data:dict, hs:int, ass:int, events:list[dict]
         status=str(res.get("status") or "")
         raw=str(res.get("raw") or "").strip();current=str(e.get("footballer_name") or "").strip()
         same=bool(raw and db._norm_scorer_name(raw)==db._norm_scorer_name(current))
-        if status in {"ambiguous","unresolved"} and same and not (status=="unresolved" and bool(e.get("footballer_confirmed"))):
+        if status in {"ambiguous","unresolved"} and same and not bool(e.get("footballer_confirmed")):
             unresolved.append(e)
     return {
         "home_goals":hg,"away_goals":ag,
@@ -1657,7 +1658,7 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
                 options=[""]+participant_ids
                 actor_sel=st.selectbox("Gracz FIFA Night",options,index=options.index(actor_pid) if actor_pid in options else 0,format_func=lambda pid:"— wybierz —" if not pid else f"{participants[pid].get('player_name')} ({participants[pid].get('team')})",key=f"scan_actor_{tid}_{no}_{scan_id}_{uid}",label_visibility="collapsed")
             resolution=row.get("footballer_resolution") if isinstance(row.get("footballer_resolution"),dict) else {}
-            if resolution.get("status")=="ambiguous" and resolution.get("candidates"):
+            if resolution.get("status")=="ambiguous" and resolution.get("candidates") and db._norm_scorer_name(str(resolution.get("raw") or ""))==db._norm_scorer_name(footballer):
                 candidates=list(dict.fromkeys([str(footballer)]+[str(x) for x in resolution.get("candidates") or [] if str(x)]))
                 footballer=st.selectbox(
                     f"Rozpoznano skrót „{resolution.get('raw') or footballer}” — wybierz zawodnika",candidates,
@@ -1665,7 +1666,7 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
                 )
             footballer_confirmed=bool(row.get("footballer_confirmed"))
             if resolution.get("status")=="unresolved" and db._norm_scorer_name(str(resolution.get("raw") or ""))==db._norm_scorer_name(str(footballer or "")):
-                st.warning(f"AI odczytało „{resolution.get('raw') or footballer}”, ale nazwiska nie ma na liście tej drużyny. Popraw je albo potwierdź ręcznie.")
+                st.warning(f"AI odczytało „{resolution.get('raw') or footballer}”, ale odczyt jest niepewny lub nazwisko pasuje do drugiej drużyny. Popraw je albo potwierdź ręcznie.")
                 footballer_confirmed=st.checkbox("Potwierdzam, że to właściwy piłkarz",value=footballer_confirmed,key=f"scan_confirm_footballer_{tid}_{no}_{scan_id}_{uid}")
             related=str(row.get("related_footballer_name") or "")
             if event_type=="substitution":
@@ -1718,15 +1719,9 @@ def _render_match_scan_editor(data:dict, tid:str, m:dict):
         try:
             db.save_result(tid,no,int(hs),int(ass),int(hp) if use_pens and hp is not None else None,int(ap) if use_pens and ap is not None else None,events=final_events,summary_preview=data.get("summary_preview"))
             version=normalize_game_version((data.get("context") or {}).get("game_version"))
-            for row in edit.get("events") or []:
-                actor=participants.get(str(row.get("actor_player_id") or "")) or {}
-                team=str(actor.get("team") or "")
-                if not team:continue
-                for name_key,res_key in (("footballer_name","footballer_resolution"),("related_footballer_name","related_footballer_resolution")):
-                    res=row.get(res_key) if isinstance(row.get(res_key),dict) else {}
-                    alias=str(res.get("raw") or "").strip();canonical=str(row.get(name_key) or "").strip()
-                    if alias and canonical and db._norm_scorer_name(alias)!=db._norm_scorer_name(canonical):
-                        db.remember_footballer_alias(version,team,alias,canonical)
+            for row in final_events:
+                team=str(row.get("actor_team_name") or "")
+                if team:db.learn_saved_event_names(version,team,row)
         except ValueError as exc:
             st.error(str(exc));return
         st.session_state.pop(f"match_scan_preview_{tid}_{no}",None);st.session_state.pop(edit_key,None)
@@ -2479,7 +2474,60 @@ def render_de_bracket(t:dict,b:dict,fmt:str,cur_no:int|None):
     components.html(html_doc,height=height,scrolling=True)
     st.caption("Drzewko pokazuje logiczną drogę przez DE. Faktyczną kolejność grania nadal najlepiej śledzić w widoku Lista.")
 
-def _render_match_scorer_details(tid:str,m:dict,no:int):
+def _render_historical_events_editor(tid:str,no:int):
+    if not controller_access():return
+    key=f"historical_events_{tid}_{no}"
+    if st.button("✏️ Edytuj Events",key=key+"_open"):
+        try:st.session_state[key]=db.event_edit_snapshot(tid,no)
+        except ValueError as exc:st.error(str(exc))
+    snap=st.session_state.get(key)
+    if not snap:return
+    m=snap['match'];types={"normal_goal":"Gol","penalty_goal":"Gol z karnego","own_goal":"Samobój","penalty_miss":"Nietrafiony karny","yellow_card":"Żółta kartka","red_card":"Czerwona kartka","injury":"Kontuzja","substitution":"Zmiana"}
+    sides={str(m[side+'_player_id']):f"{m.get(side+'_name')} · {m.get(side+'_team')}" for side in ('home','away')}
+    reverse_sides={v:k for k,v in sides.items()};reverse_types={v:k for k,v in types.items()}
+    st.caption(f"Wynik {m['home_score']}:{m['away_score']} pozostaje bez zmian. Druga żółta = dwie żółte kartki. Rozstrzygnięte zawieszenia i tabela nie zmieniają się.")
+    if not snap['events'] and snap['scorers']:st.caption("Starszy mecz: zapisani strzelcy pozostają przy korekcie samych kartek.")
+    uploads=st.file_uploader("Ponowny odczyt Events",type=['jpg','jpeg','png','webp'],accept_multiple_files=True,key=key+'_files')
+    if st.button("Odczytaj zdjęcia Events",key=key+'_scan',disabled=not uploads):
+        try:
+            with st.spinner("Odczyt Events…"):
+                resp=requests.post(f"{fifa_night_api_url()}/api/v1/tournaments/{tid}/matches/{no}/scan-preview?historical=true",files=[('images',(f.name,f.getvalue(),f.type or 'image/jpeg')) for f in uploads],headers={'X-Admin-Password':admin_password()},timeout=180)
+                data=resp.json()
+            if not resp.ok:raise ValueError(data.get('detail') or 'Błąd odczytu')
+            f=data.get('result',{}).get('fifa_night',{});rows=[e for e in f.get('events',[]) if e.get('event_type') in types]
+            if not rows:raise ValueError('Nie odczytano Events. Zachowano poprzednią listę.')
+            if f.get('home_score') is not None and f.get('away_score') is not None and (f['home_score'],f['away_score'])!=(m['home_score'],m['away_score']):raise ValueError('Wynik zdjęcia nie zgadza się z zapisanym meczem.')
+            st.session_state[key+'_scan_preview']=rows
+        except Exception as exc:st.error(str(exc))
+    if st.session_state.get(key+'_scan_preview'):
+        st.caption(f"Odczytano {len(st.session_state[key+'_scan_preview'])} zdarzeń. Użyj tylko jeśli zdjęcia obejmują cały mecz.")
+        if st.button('Użyj odczytanych Events',key=key+'_apply'):
+            snap={**snap,'events':st.session_state.pop(key+'_scan_preview'),'editor_id':str(time.time_ns())};st.session_state[key]=snap
+    data=[]
+    for i,e in enumerate(snap['events']):
+        data.append({'Id':str(i),'Minuta':str(e.get('minute_label') or e.get('minute') or ''),'Rodzaj':types.get(e.get('event_type'),'Żółta kartka'),'Drużyna':sides.get(str(e.get('actor_player_id')),''),'Piłkarz':str(e.get('footballer_name') or ''),'Schodzący':str(e.get('related_footballer_name') or '')})
+    edited=st.data_editor(pd.DataFrame(data,columns=['Id','Minuta','Rodzaj','Drużyna','Piłkarz','Schodzący']),column_config={'Id':None,'Rodzaj':st.column_config.SelectboxColumn('Rodzaj',options=list(types.values()),required=True),'Drużyna':st.column_config.SelectboxColumn('Drużyna',options=list(sides.values()),required=True)},num_rows='dynamic',hide_index=True,use_container_width=True,key=key+'_table_'+snap['revision']+'_'+snap.get('editor_id',''))
+    a,b=st.columns(2)
+    if a.button('ZAPISZ ZMIANY',type='primary',key=key+'_save'):
+        try:
+            if not controller_access():raise ValueError('Wymagane sterowanie.')
+            out=[]
+            for row in edited.fillna('').to_dict('records'):
+                if row['Rodzaj'] not in reverse_types or row['Drużyna'] not in reverse_sides:raise ValueError('Wybierz rodzaj i drużynę każdego zdarzenia.')
+                idx=str(row.get('Id') or '');original=snap['events'][int(idx)] if idx.isdigit() and int(idx)<len(snap['events']) else {}
+                new_name=str(row['Piłkarz']).strip();new_related=str(row['Schodzący']).strip()
+                resolution=original.get('footballer_resolution') or {'raw':original.get('footballer_name'),'team':original.get('actor_team_name')}
+                related_resolution=original.get('related_footballer_resolution') or {'raw':original.get('related_footballer_name'),'team':original.get('actor_team_name')}
+                out.append({**original,'event_type':reverse_types[row['Rodzaj']],'actor_player_id':reverse_sides[row['Drużyna']],'minute_label':str(row['Minuta']).strip(),'minute':None,'stoppage':None,'footballer_name':new_name,'related_footballer_name':new_related,'footballer_resolution':resolution,'related_footballer_resolution':related_resolution,'footballer_confirmed':True})
+            db.edit_completed_events(tid,no,snap['revision'],out)
+            st.session_state.pop(key,None);st.session_state.pop(key+'_scan_preview',None)
+            tournament_summary_png_cached.clear();rr()
+        except ValueError as exc:st.error(str(exc))
+    if b.button('Anuluj',key=key+'_cancel'):
+        st.session_state.pop(key,None);st.session_state.pop(key+'_scan_preview',None);rr()
+
+
+def _render_match_scorer_details(tid:str,m:dict,no:int,allow_event_edit:bool=False):
     """Expandable match details used in both the live schedule and tournament archive.
 
     New matches saved from EA FC screenshots have a detailed event timeline. Older
@@ -2490,7 +2538,7 @@ def _render_match_scorer_details(tid:str,m:dict,no:int):
     home=[x for x in scorers if x.get("side")=="home"]
     away=[x for x in scorers if x.get("side")=="away"]
     label=f"⚽ Szczegóły meczu {no} • {m.get('home_name') or '?'} – {m.get('away_name') or '?'}"
-    with st.expander(label,expanded=False):
+    with st.expander(label,expanded=bool(st.session_state.get(f"historical_events_{tid}_{no}")) and allow_event_edit):
         if events:
             st.markdown("#### 🕒 Przebieg meczu")
             pid_name={
@@ -2560,8 +2608,9 @@ def _render_match_scorer_details(tid:str,m:dict,no:int):
         if m.get("home_pen") is not None or m.get("away_pen") is not None:
             st.caption(f"Karne: {int(m.get('home_pen') or 0)}:{int(m.get('away_pen') or 0)}")
 
+        if allow_event_edit and controller_access():_render_historical_events_editor(tid,no)
 
-def render_schedule(t,widget_prefix=""):
+def render_schedule(t,widget_prefix="",allow_event_edit=False):
     b=db.bundle(t["id"]);fmt=b["meta"]["format_key"];extra=b["meta"].get("extra") or {};st.subheader("📅 Terminarz")
     abandoned=str(t.get("status") or "")=="abandoned"
     cur=None if abandoned else db.current_match_from(b["matches"],extra)
@@ -2612,7 +2661,7 @@ def render_schedule(t,widget_prefix=""):
         elif played:
             er=elo_results.get(no)
             if er:st.caption(f"ELO: {m['home_name']} {er['home_delta']:+.1f} · {m['away_name']} {er['away_delta']:+.1f}")
-            _render_match_scorer_details(t["id"],m,no)
+            _render_match_scorer_details(t["id"],m,no,allow_event_edit)
 
 
 
@@ -3668,6 +3717,12 @@ def render_awards(readonly:bool=False):
 
 
 def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widget_prefix:str=""):
+    if not readonly and controller_access() and not selected_tid:
+        if st.button('🔎 Sprawdź spójność Events',key='history_events_integrity'):
+            report=db.events_integrity_report()
+            st.write(f"Mecze: {report['matches_checked']} · bez Events: {report['without_events']} · do sprawdzenia: {len(report['issues'])}")
+            if report['issues']:st.dataframe(pd.DataFrame(report['issues']),hide_index=True,use_container_width=True)
+            if report['known_name_variants']:st.dataframe(pd.DataFrame(report['known_name_variants']),hide_index=True,use_container_width=True)
     st.subheader("🗂️ Historia turniejów")
     if selected_tid:
         row=db.archived_tournament(selected_tid)
@@ -3721,7 +3776,7 @@ def render_tournament_archive(readonly:bool=True,selected_tid:str|None=None,widg
     if scorers:
         st.markdown("#### ⚽ Strzelcy turnieju")
         st.caption(" • ".join(f"{x.get('name')} — {x.get('goals')}" for x in scorers))
-    st.divider();render_schedule(t,widget_prefix=widget_prefix)
+    st.divider();render_schedule(t,widget_prefix=widget_prefix,allow_event_edit=not readonly)
 
     if not readonly:
         st.divider()
@@ -4093,7 +4148,7 @@ def render_live(t,public_test:bool=False):
     view=st.segmented_control("Widok",opts,default=opts[0],key="view",label_visibility="collapsed") or opts[0]
     if view=="🏠 Ekran główny":live(t["id"]);reset_controls(t,"live")
     elif view=="📺 TV":render_tv_screen(t["id"])
-    elif view=="📅 Terminarz":render_schedule(t)
+    elif view=="📅 Terminarz":render_schedule(t,allow_event_edit=controller_access())
     elif view=="📊 Statystyki":render_stats(t,readonly=public_test)
     elif view=="🏆 AWARDS":render_awards(readonly=public_test)
     elif view=="🎬 GALA":render_gala_mode(readonly=public_test)

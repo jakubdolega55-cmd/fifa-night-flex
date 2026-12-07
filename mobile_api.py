@@ -1,5 +1,7 @@
 from __future__ import annotations
+from event_validation import _normalize_events_for_save, _resolution_requires_manual_review
 
+import asyncio
 import base64
 import io
 import hashlib
@@ -680,21 +682,6 @@ def _participant_by_slot(context: dict[str, Any], slot: str) -> dict[str, Any] |
     return next((p for p in (context.get("participants") or []) if p.get("slot") == slot), None)
 
 
-def _resolution_requires_manual_review(event: dict[str, Any]) -> bool:
-    """True when AI supplied a goal scorer that the assigned team's roster cannot safely resolve.
-
-    A manually changed name is accepted, and an unresolved-but-correct name may be explicitly
-    confirmed by the user because local scorer lists can legitimately lag behind EA squads.
-    """
-    resolution=event.get("footballer_resolution") if isinstance(event.get("footballer_resolution"),dict) else {}
-    status=str(resolution.get("status") or "")
-    if status not in {"ambiguous","unresolved"}:
-        return False
-    raw=str(resolution.get("raw") or "").strip()
-    current=str(event.get("footballer_name") or "").strip()
-    if not raw or db._norm_scorer_name(raw)!=db._norm_scorer_name(current):
-        return False
-    return not (status=="unresolved" and bool(event.get("footballer_confirmed")))
 
 
 def _resolve_scan_footballer_names(result: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -706,19 +693,38 @@ def _resolve_scan_footballer_names(result: dict[str, Any], context: dict[str, An
     """
     version=normalize_game_version(context.get("game_version"))
     mapped=((result.get("fifa_night") or {}).get("events") or [])
+    teams={str(p.get("team") or "").strip() for p in context.get("participants") or []}
+    resolved_cache={}
+    def lookup(team,raw):
+        key=(team,raw)
+        if key not in resolved_cache:
+            resolved_cache[key]=db.resolve_footballer_name(version,team,raw)
+        return dict(resolved_cache[key])
+    def resolve(team,raw,confidence):
+        resolution=lookup(team,raw)
+        resolution["team"]=team
+        if resolution.get("status")=="unresolved" and confidence in {"high","medium"}:
+            # A local shortlist is NOT a complete roster. Only require review if
+            # the other assigned team positively recognizes this exact/unique name.
+            conflicting=any(lookup(other,raw).get("status") in {"remembered","exact","auto"}
+                            for other in teams if other and other!=team)
+            if not conflicting:
+                resolution["status"]="observed"
+        return resolution
     for event in mapped:
         if not isinstance(event,dict):continue
         team=str(event.get("actor_team_name") or event.get("credited_team_name") or "").strip()
+        confidence=str(event.get("confidence") or "low")
         raw=str(event.get("footballer_name") or "").strip()
         if raw and team:
-            resolution=db.resolve_footballer_name(version,team,raw)
+            resolution=resolve(team,raw,confidence)
             event["footballer_resolution"]=resolution
             event["footballer_confirmed"]=False
             if resolution.get("status") in {"remembered","exact","auto"}:
                 event["footballer_name"]=resolution.get("name") or raw
         related_raw=str(event.get("related_footballer_name") or "").strip()
         if related_raw and team:
-            related=db.resolve_footballer_name(version,team,related_raw)
+            related=resolve(team,related_raw,confidence)
             event["related_footballer_resolution"]=related
             if related.get("status") in {"remembered","exact","auto"}:
                 event["related_footballer_name"]=related.get("name") or related_raw
@@ -857,6 +863,63 @@ def _map_scan_to_fifa_context(result: dict[str, Any], context: dict[str, Any]) -
         "de_wb_advantage_player_id": context.get("de_wb_advantage_player_id"),
     }
     return result
+
+# Independent visual card pass. Do not infer a red from the final score, a name,
+# the number of fouls or a prior yellow. Only change an already identified row
+# when the independent reading uniquely identifies the same row with high confidence.
+CARD_RECHECK_SCHEMA: dict[str, Any] = {
+    "type":"object", "additionalProperties":False,
+    "properties":{"cards":{"type":"array","items":{
+        "type":"object","additionalProperties":False,
+        "properties":{
+            "image_indices":{"type":"array","items":{"type":"integer","minimum":1}},
+            "minute":{"type":["integer","null"],"minimum":0,"maximum":130},
+            "stoppage":{"type":["integer","null"],"minimum":0,"maximum":30},
+            "side":{"type":"string","enum":["left","right","unknown"]},
+            "player":{"type":["string","null"]},
+            "event_type":{"type":"string","enum":["yellow_card","red_card","unknown"]},
+            "confidence":{"type":"string","enum":["high","medium","low"]}},
+        "required":["image_indices","minute","stoppage","side","player","event_type","confidence"]}}},
+    "required":["cards"]}
+CARD_RECHECK_PROMPT = """Independently inspect ONLY the rectangular card icons on the EA FC Events screenshots.
+Examine the icon itself at high visual detail. Red rectangular card = red_card; yellow rectangular card = yellow_card.
+Red circular football/own-goal icons and red substitution arrows are NOT cards. Do not infer icon color from the name or text.
+Two separate yellow rows for one player remain two yellow_card events; do not infer a third row or a direct red.
+If the icon is stacked, ambiguous, obscured or the color is unclear, return unknown, not yellow by default.
+Return the exact displayed name, physical LEFT/RIGHT side, minute and stoppage time for each rectangular card row.
+Merge duplicate rows across overlapping screenshots, retaining all original image indices. High confidence only for clearly visible icon color and row identity. Do not invent rows."""
+
+
+def _apply_card_recheck(result: dict[str, Any], checked: dict[str, Any]) -> int:
+    def row_key(row):
+        return (row.get("minute"),row.get("stoppage") or 0,row.get("side"),db._plain_name(str(row.get("player") or "")).replace(".",""))
+    def images(row):
+        return {str(i) for i in row.get("image_indices") or []}
+    events=[e for e in result.get("events") or [] if isinstance(e,dict)]
+    cards=[e for e in (checked.get("cards") or []) if isinstance(e,dict)] if isinstance(checked,dict) else []
+    changed=0
+    for event in events:
+        if event.get("event_type") not in {"yellow_card","red_card","unknown"}:continue
+        key=row_key(event)
+        if key[0] is None or key[2] not in {"left","right"} or not key[3]:continue
+        candidates=[c for c in cards if row_key(c)==key and images(c)&images(event)]
+        # Conflicting or duplicate same-image rows cannot be reconciled safely.
+        if len(candidates)!=1 or sum(1 for e in events if row_key(e)==key and images(e)&images(event))!=1:continue
+        card=candidates[0]
+        if card.get("confidence")!="high" or card.get("event_type") not in {"yellow_card","red_card"}:continue
+        if event.get("event_type")!=card["event_type"]:
+            event["event_type"]=card["event_type"]
+            event["confidence"]="high"
+            changed+=1
+    return changed
+
+
+async def _recheck_card_icons(prepared):
+    try:
+        return await asyncio.wait_for(_openai_structured_vision(prepared,CARD_RECHECK_PROMPT,CARD_RECHECK_SCHEMA,"ea_fc_card_recheck",timeout_seconds=25.0),timeout=28.0)
+    except (HTTPException,TimeoutError):
+        return {},{},0
+
 
 GOAL_EVENT_TYPES = {"normal_goal", "penalty_goal", "own_goal"}
 
@@ -1359,6 +1422,7 @@ async def match_scan_preview(
     images: list[UploadFile] = File(...),
     authorization: str | None = Header(default=None),
     x_admin_password: str | None = Header(default=None, alias="X-Admin-Password"),
+    historical: bool = False,
 ) -> dict[str, Any]:
     """Mixed Events + Summary scan for one real FIFA Night match.
 
@@ -1366,12 +1430,16 @@ async def match_scan_preview(
     Summary is validated automatically, without an extra confirmation screen.
     """
     admin_ok=bool(x_admin_password and _admin_password() and hmac.compare_digest(str(x_admin_password), _admin_password()))
-    if not admin_ok:
+    if historical:
+        if not admin_ok: _require_controller_header(authorization)
+        try: db.event_edit_snapshot(tournament_id, match_no)
+        except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+    elif not admin_ok:
         _require_game_control(tournament_id, authorization)
     if not images:
         raise HTTPException(422, "Dodaj co najmniej jedno zdjęcie.")
     match=next((m for m in db.matches(tournament_id) if int(m.get('match_no') or 0)==int(match_no)),None)
-    if match and (match.get('home_score') is not None or str(match.get('match_status') or 'pending')!='pending'):
+    if not historical and match and (match.get('home_score') is not None or str(match.get('match_status') or 'pending')!='pending'):
         raise HTTPException(409,"Ten mecz został już rozstrzygnięty. Odśwież stan FIFA Night.")
     try:
         context=db.match_ai_context(tournament_id,int(match_no))
@@ -1460,10 +1528,21 @@ async def match_scan_preview(
     event_payload: dict[str, Any]={}
     event_elapsed=0
     if event_prepared:
-        event_result,event_payload,event_elapsed=await _openai_structured_vision(
-            event_prepared,_match_event_scan_prompt(context),MATCH_EVENT_SCAN_SCHEMA,"ea_fc_match_scan",timeout_seconds=75.0
-        )
+        # Run the independent card read concurrently, so a second full sequential
+        # AI request does not slow down the normal match entry flow.
+        main_read,card_read=await asyncio.gather(
+            _openai_structured_vision(event_prepared,_match_event_scan_prompt(context),MATCH_EVENT_SCAN_SCHEMA,"ea_fc_match_scan",timeout_seconds=75.0),
+            _recheck_card_icons(event_prepared))
+        event_result,event_payload,event_elapsed=main_read
+        cards,card_payload,card_elapsed=card_read
+        corrected=_apply_card_recheck(event_result,cards)
+        event_elapsed=max(event_elapsed,card_elapsed)
+        usage=event_payload.get("usage") or {}
+        event_payload["usage"]=usage
+        for key in ("input_tokens","output_tokens","total_tokens"):
+            usage[key]=int(usage.get(key) or 0)+int((card_payload.get("usage") or {}).get(key) or 0)
         event_result=_map_scan_to_fifa_context(event_result,context)
+        event_result["card_recheck"]={"completed":bool(cards),"corrected_rows":corrected}
         event_result=_resolve_scan_footballer_names(event_result,context)
     else:
         event_result=_empty_event_scan_result(context)
@@ -1520,7 +1599,7 @@ def set_fc27_real_ban(payload: Fc27RealBanPayload, _claims: dict[str, Any] = Dep
         "fc27_real_banned":enabled,
         "fc27_club_pool":allowed_teams(5,"FC27","clubs",enabled),
         "fc27_wildcard_suggestions":db.wildcard_team_suggestions("FC27","clubs",enabled),
-        "strong_clubs":["PSG"] if enabled else ["PSG","Real Madryt"],
+        "strong_clubs":["PSG","FC Barcelona"] if enabled else ["PSG","FC Barcelona","Real Madryt"],
     }
 
 
@@ -2212,99 +2291,6 @@ def _scorers_to_dict(payload: ScorersPayload | None, match: dict[str, Any]) -> d
     return out
 
 
-def _normalize_events_for_save(match: dict[str, Any], fmt: str, hs: int, ass: int, events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Canonicalize user-corrected scan events and prove that all match goals are accounted for.
-
-    The client may edit event type, footballer and FIFA Night side after scan-preview.
-    Never trust credited_player_id/synthetic_de from the client: derive both again here.
-    """
-    allowed={"normal_goal","penalty_goal","own_goal","penalty_miss","yellow_card","red_card","injury","substitution"}
-    home_pid=str(match.get("home_player_id") or "")
-    away_pid=str(match.get("away_player_id") or "")
-    participant_ids={home_pid,away_pid}
-    participant_ids.discard("")
-    if len(participant_ids)!=2:
-        raise ValueError("Ten mecz nie ma dwóch ustalonych graczy.")
-    info={
-        home_pid:{"name":match.get("home_name"),"team":str(match.get("home_team") or "")},
-        away_pid:{"name":match.get("away_name"),"team":str(match.get("away_team") or "")},
-    }
-    normalized=[]
-    for original_order,raw in enumerate(events,1):
-        if not isinstance(raw,dict):
-            continue
-        typ=str(raw.get("event_type") or "unknown").strip()
-        if typ not in allowed:
-            # Same behaviour as the Streamlit editor: unknown/unsupported rows are ignored.
-            continue
-        actor_pid=str(raw.get("actor_player_id") or "").strip()
-        if actor_pid not in participant_ids:
-            raise ValueError(f"Wydarzenie {original_order}: wybierz gracza FIFA Night, którego dotyczy zdarzenie.")
-        credited_pid=None
-        if typ in {"normal_goal","penalty_goal"}:
-            credited_pid=actor_pid
-        elif typ=="own_goal":
-            credited_pid=away_pid if actor_pid==home_pid else home_pid
-        footballer=" ".join(str(raw.get("footballer_name") or "").strip().split())
-        related=" ".join(str(raw.get("related_footballer_name") or "").strip().split())
-        if typ in {"normal_goal","penalty_goal"} and _resolution_requires_manual_review({**raw,"footballer_name":footballer}):
-            resolution=raw.get("footballer_resolution") if isinstance(raw.get("footballer_resolution"),dict) else {}
-            raw_name=str(resolution.get("raw") or footballer or "?")
-            status=str(resolution.get("status") or "unresolved")
-            if status=="ambiguous":
-                raise ValueError(f"Wydarzenie {original_order}: strzelec „{raw_name}” jest niejednoznaczny dla tej drużyny — wybierz właściwego piłkarza.")
-            raise ValueError(f"Wydarzenie {original_order}: strzelec „{raw_name}” nie został potwierdzony w składzie tej drużyny — popraw nazwisko albo potwierdź je ręcznie.")
-        minute=raw.get("minute");stoppage=raw.get("stoppage")
-        try:minute=int(minute) if minute is not None and str(minute)!="" else None
-        except Exception:minute=None
-        try:stoppage=int(stoppage) if stoppage is not None and str(stoppage)!="" else None
-        except Exception:stoppage=None
-        # User corrections may arrive as a display label such as 90+2. Store a
-        # punctuation-free canonical label; the UI adds the minute mark exactly once.
-        raw_minute_label=str(raw.get("minute_label") or "").strip().replace("’","").replace("′","").replace("'","")
-        label_match=re.fullmatch(r"(\d{1,3})(?:\s*\+\s*(\d{1,2}))?",raw_minute_label) if raw_minute_label else None
-        if label_match:
-            minute=int(label_match.group(1))
-            stoppage=int(label_match.group(2)) if label_match.group(2) else None
-        minute_label=(f"{minute}+{stoppage}" if minute is not None and stoppage is not None else str(minute) if minute is not None else "")
-        actor=info[actor_pid];credited=info.get(str(credited_pid or ""))
-        normalized.append({
-            "_original_order":original_order,"event_type":typ,"minute":minute,"stoppage":stoppage,
-            "minute_label":minute_label,
-            "footballer_name":footballer,"related_footballer_name":related,
-            "actor_player_id":actor_pid,"actor_player_name":actor.get("name"),"actor_team_name":actor.get("team"),
-            "credited_player_id":credited_pid,"credited_player_name":credited.get("name") if credited else None,
-            "credited_team_name":credited.get("team") if credited else None,
-            "synthetic_de":False,"confidence":raw.get("confidence") or "manual",
-            "source_images":list(raw.get("source_images") or []),
-        })
-    normalized.sort(key=lambda e:(999 if e.get("minute") is None else int(e["minute"]),-1 if e.get("stoppage") is None else int(e["stoppage"]),int(e.get("_original_order") or 9999)))
-    for idx,e in enumerate(normalized,1):
-        e["event_order"]=idx
-        e.pop("_original_order",None)
-    # The Winners Bracket bonus is implemented as the first visible own goal credited to HOME.
-    if fmt.startswith("double") and str(match.get("stage") or "")=="FINAL":
-        for e in normalized:
-            if e.get("event_type")=="own_goal" and str(e.get("credited_player_id") or "")==home_pid:
-                e["synthetic_de"]=True
-                break
-    goal_types={"normal_goal","penalty_goal","own_goal"}
-    hg=sum(1 for e in normalized if e.get("event_type") in goal_types and str(e.get("credited_player_id") or "")==home_pid)
-    ag=sum(1 for e in normalized if e.get("event_type") in goal_types and str(e.get("credited_player_id") or "")==away_pid)
-    missing_names=sum(1 for e in normalized if e.get("event_type") in {"normal_goal","penalty_goal"} and not str(e.get("footballer_name") or "").strip())
-    validation={
-        "home_goals":hg,"away_goals":ag,"missing_home":max(int(hs)-hg,0),"missing_away":max(int(ass)-ag,0),
-        "over":hg>int(hs) or ag>int(ass),"missing_goal_names":missing_names,
-        "complete":hg==int(hs) and ag==int(ass) and missing_names==0,
-    }
-    if not validation["complete"]:
-        details=[]
-        if validation["missing_home"]:details.append(f"HOME: brakuje {validation['missing_home']} gola/goli")
-        if validation["missing_away"]:details.append(f"AWAY: brakuje {validation['missing_away']} gola/goli")
-        if validation["over"]:details.append(f"wydarzenia dają {hg}:{ag}, a wynik to {int(hs)}:{int(ass)}")
-        if missing_names:details.append("gol lub gol z karnego nie ma wpisanego piłkarza")
-        raise ValueError("Odczyt wydarzeń wymaga korekty: "+("; ".join(details) or "sprawdź gole i ich przypisanie."))
-    return normalized,validation
 
 
 @app.post("/api/v1/tournaments/{tournament_id}/matches/{match_no}/result")
@@ -2345,11 +2331,7 @@ def save_match_result(tournament_id: str, match_no: int, payload: ResultPayload,
             actor_pid=str(raw.get("actor_player_id") or "")
             team=str(match.get("home_team") if actor_pid==str(match.get("home_player_id") or "") else match.get("away_team") if actor_pid==str(match.get("away_player_id") or "") else "")
             if not team:continue
-            for name_key,res_key in (("footballer_name","footballer_resolution"),("related_footballer_name","related_footballer_resolution")):
-                res=raw.get(res_key) if isinstance(raw.get(res_key),dict) else {}
-                alias=str(res.get("raw") or "").strip(); canonical=str(raw.get(name_key) or "").strip()
-                if alias and canonical and db._norm_scorer_name(alias)!=db._norm_scorer_name(canonical):
-                    db.remember_footballer_alias(version,team,alias,canonical)
+            db.learn_saved_event_names(version,team,raw)
     return live_payload()
 
 
@@ -2418,6 +2400,32 @@ def get_history(include_tests: bool = Query(default=False)) -> dict[str, Any]:
         item["is_duel"]=fmt=="duel1v1"
         items.append(item)
     return {"items":items}
+
+
+class HistoricalEventsPayload(BaseModel):
+    revision: str = Field(min_length=1, max_length=128)
+    events: list[dict[str, Any]] = Field(max_length=250)
+
+
+@app.get("/api/v1/tournaments/{tournament_id}/matches/{match_no}/events-edit")
+def historical_events_read(tournament_id: str, match_no: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_controller_header(authorization)
+    try: return db.event_edit_snapshot(tournament_id,match_no)
+    except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+
+
+@app.put("/api/v1/tournaments/{tournament_id}/matches/{match_no}/events-edit")
+def historical_events_write(tournament_id: str, match_no: int, payload: HistoricalEventsPayload, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_controller_header(authorization)
+    try: return db.edit_completed_events(tournament_id,match_no,payload.revision,payload.events)
+    except MatchAlreadyDecidedError as exc: raise HTTPException(409,str(exc)) from exc
+    except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+
+
+@app.get("/api/v1/events-integrity")
+def events_integrity(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_controller_header(authorization)
+    return db.events_integrity_report()
 
 
 @app.get("/api/v1/history/{tournament_id}")
