@@ -1,6 +1,6 @@
 # FIFA Night Flex 1.1.3 — TEST CANDIDATE
 
-**Aktualna baza: R45 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-07_R45.md`. Poprawa AI Events, edycja historii, Uniwersalny Gracz i Barcelona TOP. Poniżej wcześniejsze notatki projektu.
+**Aktualna baza: R46 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-07_R46.md`. Hotfix zapisu Events (CORS i stare rozbieżności goli). Poprawa AI Events, edycja historii, Uniwersalny Gracz i Barcelona TOP. Poniżej wcześniejsze notatki projektu.
 
 Aktualna paczka testowa: Streamlit laptop/TV + FastAPI/Render + Neon PostgreSQL + PWA/Android.
 

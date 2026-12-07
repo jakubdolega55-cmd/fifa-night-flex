@@ -3618,20 +3618,38 @@ class Database:
             old=self._event_edit_snapshot_conn(conn,tid,match_no)
             if old['revision']!=revision: raise MatchAlreadyDecidedError("Events lub wynik zmieniły się na innym urządzeniu. Otwórz edycję ponownie.")
             m=old['match'];fmt=str(old['format_key']);hs=int(m['home_score']);ass=int(m['away_score'])
-            # Missing old timeline is not a reason to invent scorers. Card-only
-            # corrections may keep an incomplete legacy timeline and its scorer list.
-            normalized,validation=_normalize_events_for_save(m,fmt,hs,ass,events,allow_incomplete=True)
+            # Compare editable goal fields before validation. An existing bad timeline
+            # must not block a card-only correction, nor be silently rewritten.
             goal_types={'normal_goal','penalty_goal','own_goal'}
-            def goal_signature(rows):
-                def label(e):
-                    value=str(e.get('minute_label') or '').strip().rstrip("’′'")
-                    if value:return value.replace(' ','')
-                    if e.get('minute') is None:return ''
-                    return str(e['minute'])+('+'+str(e['stoppage']) if e.get('stoppage') is not None else '')
-                return sorted((str(e.get('event_type')),str(e.get('actor_player_id')),str(e.get('footballer_name') or '').strip(),label(e),bool(e.get('synthetic_de'))) for e in rows if e.get('event_type') in goal_types)
-            changed_goals=goal_signature(old['events'])!=goal_signature(normalized)
-            if changed_goals and not validation['complete']:
-                raise ValueError("Aby zmienić gole, uzupełnij wszystkie bramki zgodnie z zapisanym wynikiem. Same kartki można poprawić bez uzupełniania starych strzelców.")
+            def goal_signature(e):
+                label=str(e.get('minute_label') or '').strip().rstrip("’′'").replace(' ','')
+                if not label and e.get('minute') is not None:
+                    label=str(e['minute'])+('+'+str(e['stoppage']) if e.get('stoppage') is not None else '')
+                return (str(e.get('event_type')),str(e.get('actor_player_id') or '').strip(),
+                        ' '.join(str(e.get('footballer_name') or '').split()),label,
+                        ' '.join(str(e.get('related_footballer_name') or '').split()))
+            old_goals=[e for e in old['events'] if e.get('event_type') in goal_types]
+            new_goals=[e for e in events if e.get('event_type') in goal_types]
+            changed_goals=[goal_signature(e) for e in old_goals]!=[goal_signature(e) for e in new_goals]
+            if changed_goals:
+                # Any actual goal change still requires a complete, valid timeline.
+                normalized,validation=_normalize_events_for_save(m,fmt,hs,ass,events,allow_incomplete=True)
+                if not validation['complete']:
+                    raise ValueError("Aby zmienić gole, uzupełnij wszystkie bramki zgodnie z zapisanym wynikiem. Same kartki można poprawić bez uzupełniania starych strzelców.")
+            else:
+                # Preserve the stored goal credit/DE marker and scorer list, never
+                # trusting client-supplied derived fields. Validate non-goals alone.
+                normalized=[];saved_goals=iter(old_goals)
+                for order,raw in enumerate(events):
+                    if raw['event_type'] in goal_types:
+                        event=dict(next(saved_goals))
+                    else:
+                        single,_=_normalize_events_for_save(m,fmt,0,0,[raw])
+                        event=single[0]
+                    normalized.append((order,event))
+                normalized.sort(key=lambda pair:(999 if pair[1].get('minute') is None else int(pair[1]['minute']),-1 if pair[1].get('stoppage') is None else int(pair[1]['stoppage']),pair[0]))
+                normalized=[e for _,e in normalized]
+                for order,e in enumerate(normalized,1):e['event_order']=order
             # Keep the original contribution per played match, not a whole group:
             # future matches and replays still contribute normally.
             if m.get('stage')=='GROUP' and m.get('group_name'):
