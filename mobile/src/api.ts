@@ -119,7 +119,7 @@ export const api = {
   abandon:(tid:string)=>jsonRequest<any>(`/api/v1/tournaments/${tid}/abandon`,{method:'POST'}),
   startNew:(tid:string)=>jsonRequest<LiveResponse>(`/api/v1/tournaments/${tid}/new`,{method:'POST'}),
 
-  scanMatch:async(tid:string,no:number,images:Array<{uri:string;file?:any;fileName?:string|null;mimeType?:string|null}>)=>{
+  scanMatch:async(tid:string,no:number,images:Array<{uri:string;file?:any;fileName?:string|null;mimeType?:string|null}>,historical=false)=>{
     const form = new FormData();
     if(Platform.OS==='web'){
       for(let i=0;i<images.length;i++){
@@ -142,9 +142,12 @@ export const api = {
         form.append('images',new ExpoFile(image.uri) as any);
       }
     }
-    return formRequest<any>(`/api/v1/tournaments/${tid}/matches/${no}/scan-preview`,form);
+    return formRequest<any>(`/api/v1/tournaments/${tid}/matches/${no}/scan-preview${historical?'?historical=true':''}`,form);
   },
 
+  eventsIntegrity:()=>jsonRequest<any>('/api/v1/events-integrity'),
+  eventsEdit:(tid:string,no:number)=>jsonRequest<any>(`/api/v1/tournaments/${encodeURIComponent(tid)}/matches/${no}/events-edit`),
+  saveEventsEdit:(tid:string,no:number,payload:any)=>jsonRequest<any>(`/api/v1/tournaments/${encodeURIComponent(tid)}/matches/${no}/events-edit`,{method:'PUT',body:JSON.stringify(payload)}),
   belt:()=>jsonRequest<any>('/api/v1/stats/belt'),
   compare:(a:string,b:string)=>jsonRequest<any>(`/api/v1/stats/compare/${encodeURIComponent(a)}/${encodeURIComponent(b)}`),
   playerStats:()=>jsonRequest<any>('/api/v1/stats/players'),
