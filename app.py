@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import html
+import hashlib
+import json
 from backup_data import snapshot as backup_snapshot
 import os
 import re
@@ -3536,7 +3538,7 @@ def render_awards(readonly:bool=False):
         st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
 
     st.divider();st.markdown("### 🔐 Organizator — wybór laureatów")
-    st.caption("Wybierz laureata spośród kandydatów.")
+    st.caption("Wybierz laureatów w całej puli, a następnie zapisz ją jednym kliknięciem.")
     secret_ready=bool(admin_password())
     if readonly:
         st.info("📺 Tryb podglądu — kandydaci i wybrani laureaci są widoczni, ale wyboru dokonuje się na urządzeniu ze sterowaniem.")
@@ -3553,6 +3555,8 @@ def render_awards(readonly:bool=False):
         # Kategorie są wybierane w kolejności od najbardziej prestiżowych do bardziej
         # specjalistycznych i zabawowych. Nie blokujemy organizatora: ranking jest
         # podpowiedzią, a licznik nagród pomaga świadomie rozłożyć wyróżnienia.
+        notice=st.session_state.pop("awards_pool_saved_notice",None)
+        if notice:st.success(notice)
         direct_player_awards=DIRECT_PLAYER_AWARD_KEYS
 
         cat_by_key={str(c.get("key") or ""):c for c in award_cats}
@@ -3587,7 +3591,7 @@ def render_awards(readonly:bool=False):
 
         if counts:
             spread_rows=[{"Gracz":name,"Wybrane statuetki":n} for name,n in sorted(counts.items(),key=lambda x:(-x[1],x[0]))]
-            st.markdown("#### 🎁 Rozkład statuetek do tej pory")
+            st.markdown("#### 🎁 Rozkład zapisanych statuetek")
             st.dataframe(pd.DataFrame(spread_rows),hide_index=True,use_container_width=True)
             assigned_trophies=sum(counts.values())
             st.caption(f"Łącznie przypisanych statuetek: **{assigned_trophies} / {PHYSICAL_TROPHY_COUNT}**. Rywalizacja Sezonu, Drużyna Sezonu i Supersnajper Sezonu pozostają pełnoprawnymi kategoriami Gali, ale nie zwiększają tego licznika.")
@@ -3598,50 +3602,59 @@ def render_awards(readonly:bool=False):
         award_priority_groups=AWARD_PRIORITY_GROUPS
         cat_by_key={str(c.get("key")):c for c in award_cats}
         pick_no=0
-        for group_title,group_desc,keys in award_priority_groups:
+        for group_no,(group_title,group_desc,keys) in enumerate(award_priority_groups,1):
             group_cats=[cat_by_key[k] for k in keys if k in cat_by_key and (cat_by_key[k].get("candidates") or [])]
             if not group_cats:continue
+            expected={cat["key"]:selections.get(cat["key"]) for cat in group_cats}
+            # A different saved selection (also after RESET) must not reuse stale widget values.
+            fingerprint=hashlib.sha256(json.dumps(expected,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:16]
+            form_key=f"award_pool_{scope_key}_{group_no}_{fingerprint}"
             st.markdown(f"#### {group_title}")
-            st.caption(group_desc)
-            for cat in group_cats:
-                pick_no+=1
-                candidates=(cat.get("candidates") or [])[:3]
-                selected=selections.get(cat["key"]) or {}
-                ids=[str(x.get("id")) for x in candidates]
-                current_id=str(selected.get("id") or "")
-                default_index=ids.index(current_id) if current_id in ids else 0
-                label_by={}
-                for pos,x in enumerate(candidates,1):
-                    cid=str(x.get("id")); cname=str(x.get("name") or "")
-                    owner=award_owner_name(cat.get("key"),cid,cname)
-                    rank=f"#{pos}"
-                    reason=str(x.get("reason") or "").strip()
-                    stat_note=f" • {reason}" if reason else ""
-                    if owner:
-                        won=counts.get(owner,0)
-                        award_note="🆕 bez nagrody" if won==0 else f"🏅 ma już {won}"
-                        if cat.get("key")=="player_scorers":
-                            label_by[cid]=f"{rank} {cname}{stat_note} • {owner}: {award_note}"
+            st.caption(f"Zapisani laureaci: {sum(bool((sel or {}).get('id')) for sel in expected.values())}/{len(group_cats)}")
+            choices={}
+            with st.form(form_key):
+                for cat in group_cats:
+                    pick_no+=1
+                    candidates=(cat.get("candidates") or [])[:3]
+                    selected=selections.get(cat["key"]) or {}
+                    current_id=str(selected.get("id") or "")
+                    candidate_by_id={str(x.get("id")):x for x in candidates}
+                    ids=[""]+list(candidate_by_id)
+                    label_by={"":"— Nie wybrano / usuń wybór —"}
+                    for pos,x in enumerate(candidates,1):
+                        cid=str(x.get("id")); cname=str(x.get("name") or "")
+                        owner=award_owner_name(cat.get("key"),cid,cname)
+                        rank=f"#{pos}"
+                        reason=str(x.get("reason") or "").strip()
+                        stat_note=f" • {reason}" if reason else ""
+                        if owner:
+                            won=counts.get(owner,0)
+                            award_note="🆕 bez zapisanej nagrody" if won==0 else f"🏅 zapisane: {won}"
+                            if cat.get("key")=="player_scorers":
+                                label_by[cid]=f"{rank} {cname}{stat_note} • {owner}: {award_note}"
+                            else:
+                                label_by[cid]=f"{rank} {cname}{stat_note} • {award_note}"
                         else:
-                            label_by[cid]=f"{rank} {cname}{stat_note} • {award_note}"
-                    else:
-                        label_by[cid]=f"{rank} {cname}{stat_note}"
-                current_owner=award_owner_name(cat.get("key"),selected.get("id"),selected.get("name")) if selected else None
-                if selected.get("name"):
-                    extra=f" • {current_owner} ma łącznie {counts.get(current_owner,0)} nagr." if current_owner else ""
-                    st.caption(f"✅ Aktualnie wybrano: **{selected.get('name')}**{extra}")
-                    if st.button("🗑️ USUŃ LAUREATA / RESETUJ WYBÓR",use_container_width=True,key=f"award_reset_{scope_key}_{cat['key']}"):
-                        db.clear_award_selection(year,cat["key"])
-                        st.success(f"Usunięto laureata: {cat['title']}. Możesz wybrać ponownie.")
-                        rr()
-                with st.form(f"award_pick_{scope_key}_{cat['key']}"):
+                            label_by[cid]=f"{rank} {cname}{stat_note}"
+                    # Preserve a previously saved winner even if they fell outside today's TOP 3.
+                    if current_id and current_id not in candidate_by_id:
+                        ids.append(current_id)
+                        candidate_by_id[current_id]=selected
+                        label_by[current_id]=f"{selected.get('name') or current_id} • zapisany laureat (poza TOP 3)"
+                    default_index=ids.index(current_id) if current_id in ids else 0
                     engraving_note=f" — grawer: {cat['engraving']}" if cat.get("engraving") else ""
-                    choice=st.selectbox(f"{pick_no}. {cat['title']}{engraving_note}",options=ids,index=default_index,format_func=lambda x,m=label_by:m.get(x,x),key=f"award_choice_{scope_key}_{cat['key']}")
-                    save=st.form_submit_button("🏅 ZAPISZ LAUREATA",use_container_width=True)
-                if save:
-                    cand=next(x for x in candidates if str(x.get("id"))==str(choice))
-                    db.set_award_selection(year,cat["key"],str(cand.get("id")),str(cand.get("name")))
-                    st.success(f"Zapisano: {cat['title']} — {cand.get('name')}");rr()
+                    choice=st.selectbox(f"{pick_no}. {cat['title']}{engraving_note}",options=ids,index=default_index,format_func=lambda x,m=label_by:m.get(x,x),key=f"{form_key}_{cat['key']}")
+                    cand=candidate_by_id.get(choice)
+                    choices[cat["key"]]={"id":str(cand.get("id")),"name":str(cand.get("name"))} if cand else None
+                save=st.form_submit_button(f"🏅 ZAPISZ PULĘ {group_no}/4",use_container_width=True)
+            if save:
+                try:
+                    changed=db.save_award_selection_pool(year,season_no,choices,expected)
+                except ValueError as e:
+                    st.error(str(e))
+                else:
+                    st.session_state["awards_pool_saved_notice"]=f"Zapisano pulę {group_no}/4. Zmienione wybory: {changed}."
+                    rr()
             st.divider()
         with st.expander("🧹 Reset gali / laureatów",expanded=False):
             st.caption("Opcja administracyjna do prób i korekt. Czyści wszystkich laureatów bieżącego sezonu oraz resetuje stan Gali. Mecze, rankingi, statystyki, odznaki i historia zostają bez zmian.")

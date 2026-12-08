@@ -7184,6 +7184,53 @@ class Database:
         try:return json.loads(raw) if raw else {}
         except Exception:return {}
 
+    def save_award_selection_pool(self, year: int, season_no: int, choices: dict, expected: dict) -> int:
+        """Apply one organizer pool atomically; do not touch any other categories.
+
+        None means an explicit empty/reset choice. Unchanged choices retain their
+        timestamps. Reject a stale season or changed selections rather than
+        overwriting another organizer's choices.
+        """
+        if int(year) != datetime.now(timezone.utc).year:
+            raise ValueError("Zmienił się rok. Odśwież Awards przed zapisem.")
+        if not choices or set(choices) != set(expected) or not any(
+            set(choices).issubset(keys) for _, _, keys in AWARD_PRIORITY_GROUPS
+        ):
+            raise ValueError("Nieprawidłowa pula laureatów.")
+        for choice in choices.values():
+            if choice is not None and (not isinstance(choice,dict) or not str(choice.get("id") or "").strip() or not str(choice.get("name") or "").strip()):
+                raise ValueError("Nieprawidłowy kandydat.")
+        with self.connect() as conn:
+            if self.is_postgres:
+                self._current_awards_season_conn(conn)
+                self._fetchone(conn,"SELECT value FROM app_settings WHERE key=? FOR UPDATE",(AWARDS_SEASON_NO_KEY,))
+            else:
+                conn.execute("BEGIN IMMEDIATE")
+            current=self._current_awards_season_conn(conn)
+            if int(current["season_no"])!=int(season_no):
+                raise ValueError("Sezon został zmieniony. Odśwież Awards.")
+            key=f"flex_award_selections_season_{season_no}"
+            self._migrate_legacy_awards_scope_conn(conn,year,"selections",key)
+            raw=self._setting_get_conn(conn,key)
+            data=json.loads(raw) if raw else {}
+            if not isinstance(data,dict):
+                raise ValueError("Nieprawidłowe dane laureatów. Nie zapisano zmian.")
+            if any(data.get(k)!=expected[k] for k in choices):
+                raise ValueError("Wybór laureatów zmienił się na innym urządzeniu. Odśwież Awards.")
+            changed=0
+            stamp=now_iso()
+            for k,choice in choices.items():
+                old=data.get(k) or {}
+                if choice is None:
+                    if k in data:
+                        del data[k];changed+=1
+                elif str(old.get("id") or "")!=str(choice["id"]) or str(old.get("name") or "")!=str(choice["name"]):
+                    data[k]={"id":str(choice["id"]),"name":str(choice["name"]),"selected_at":stamp}
+                    changed+=1
+            if changed:
+                self._setting_set_conn(conn,key,json.dumps(data,ensure_ascii=False))
+            return changed
+
     def set_award_selection(self, year: int, category_key: str, candidate_id: str, candidate_name: str) -> None:
         data=self.award_selections(year)
         data[str(category_key)]={"id":str(candidate_id),"name":str(candidate_name),"selected_at":now_iso()}

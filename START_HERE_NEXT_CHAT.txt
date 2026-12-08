@@ -1,4 +1,4 @@
-FIFA NIGHT FLEX – R46 / Android V16
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-07_R46.md
-Checkpoint: CHECKPOINT_2026-12-07_EVENTS_SAVE_R46.md
-Baza: R45; poprawka serwerowa CORS i edycji Events.
+FIFA NIGHT FLEX – R47 / Android V16
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-08_R47.md
+Checkpoint: CHECKPOINT_2026-12-08_AWARDS_POOLS_R47.md
+Baza: R46; zbiorczy wybór laureatów.
