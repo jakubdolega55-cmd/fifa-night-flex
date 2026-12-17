@@ -49,6 +49,7 @@ export type LiveTournament = {
   players:any[];
   current_match?:Match|null;
   current_context?:any;
+  analysis?:import('./NightLive').NightAnalysis|null;
   next_match?:Match|null;
   schedule:Match[];
   standings:Record<string,any[]>;

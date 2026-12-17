@@ -171,6 +171,7 @@ export const api = {
   galaNext:(year:number)=>jsonRequest<any>(`/api/v1/gala/${year}/next`,{method:'POST'}),
   galaReplay:(year:number)=>jsonRequest<any>(`/api/v1/gala/${year}/replay`,{method:'POST'}),
   galaReset:(year:number)=>jsonRequest<any>(`/api/v1/gala/${year}/reset`,{method:'POST'}),
+  galaSeasonWrapped:(seasonNo:number)=>jsonRequest<any>(`/api/v1/gala-season/${seasonNo}/wrapped`,{method:'POST'}),
   galaSeasonStart:(seasonNo:number)=>jsonRequest<any>(`/api/v1/gala-season/${seasonNo}/start`,{method:'POST'}),
   galaSeasonNext:(seasonNo:number)=>jsonRequest<any>(`/api/v1/gala-season/${seasonNo}/next`,{method:'POST'}),
   galaSeasonReplay:(seasonNo:number)=>jsonRequest<any>(`/api/v1/gala-season/${seasonNo}/replay`,{method:'POST'}),
