@@ -1,93 +1,22 @@
-R43 FINAL 2026-12-04
-First run 82/83; legacy Gala source assertion failed on clean R42 as well. Updated test to check revision + controller; no Gala code change. Full rerun below.
+FIFA NIGHT FLEX R48 — TEST STATUS
+Data: 2026-12-17
+Baza: R47, aplikacja 1.1.3, Android V16
 
-/mnt/data/r43c_stage/FIFA-NIGHT-R43-B/ui.py:395: SyntaxWarning: invalid escape sequence '\s'
-  """,height=iframe_height,scrolling=False)
-PASS achievement_badge_context_r30_smoke.py
-PASS achievement_badge_details_r29_smoke.py
-PASS achievement_badges_r27_smoke.py
-PASS achievement_categories_profile_r31_smoke.py
-PASS audit_regression_smoke.py
-PASS awards_admin_controls_r32_smoke.py
-PASS awards_cache_r43_smoke.py
-PASS awards_frequency_fairness_smoke.py
-PASS awards_logic_patch_smoke.py
-PASS awards_season_close_smoke.py
-PASS backup_r36_smoke.py
-PASS big_patch_smoke.py
-PASS club_pool_and_test_reset_smoke.py
-PASS competition_r41_b_smoke.py
-PASS competition_r41_c_smoke.py
-PASS competition_r41_smoke.py
-PASS de456_draw_smoke.py
-PASS de9_de10_smoke.py
-PASS de_bye_public_schedule_smoke.py
-PASS de_manual_draw_trigger_smoke.py
-PASS event_parser_r24_smoke.py
-PASS fc27_draw_weight_tuning_smoke.py
-PASS fc27_partial_wheel_wc_bias_smoke.py
-PASS fc27_real_ban_mobile_settings_smoke.py
-PASS fc27_real_ban_switch_smoke.py
-PASS fc27_real_player_handicap_smoke.py
-PASS fc27_real_profile_admin_visibility_smoke.py
-PASS fc27_small_wheel_smoke.py
-PASS final3_visible_tiebreak_smoke.py
-PASS finalist_opener_streamlit_last_smoke.py
-PASS forfeit_smoke.py
-PASS format_first_win_milestones_smoke.py
-PASS gala_backend_smoke.py
-PASS gala_cinematic_intros_smoke.py
-PASS gala_closeout_smoke.py
-PASS gala_counters_smoke.py
-PASS gala_mobile_controller_smoke.py
-PASS gala_sync_snapshot_smoke.py
-PASS gala_tv_fx_source_smoke.py
-PASS gala_tv_handshake_smoke.py
-PASS gala_tv_intro_no_double_render_smoke.py
-PASS gala_tv_payload_smoke.py
-PASS group_tiebreak_smoke.py
-PASS knockout8_smoke.py
-PASS live_schedule_display_order_smoke.py
-PASS live_stats_awards_smoke.py
-PASS local_team_assets_packed_smoke.py
-PASS manual_event_scorer_draw_smoke.py
-PASS milestones_refresh_modes_smoke.py
-PASS mobile_api_smoke.py
-PASS mobile_awards_season_smoke.py
-PASS mobile_formdata_sdk57_source_smoke.py
-PASS mobile_png_export_sdk57_smoke.py
-PASS national_mode_fc27_smoke.py
-PASS next_match_projection_smoke.py
-PASS penalty_miss_icon_prompt_smoke.py
-PASS performance_comparison_r42_smoke.py
-PASS performance_r43_b_smoke.py
-PASS player_development_badges_r35_smoke.py
-PASS player_dna_r38_smoke.py
-PASS player_dna_r39_smoke.py
-PASS player_dna_r40_smoke.py
-PASS player_ratings_r37_smoke.py
-PASS player_recent_matches_r33_smoke.py
-PASS public_schedule_next_invariant_smoke.py
-PASS records_summary_turnaround_r28_smoke.py
-PASS second_yellow_red_counters_smoke.py
-PASS smart_scheduler_smoke.py
-PASS streamlit_auto_tournament_compact_tv_smoke.py
-PASS summary_classifications_r26_smoke.py
-PASS summary_last_team_yellow_smoke.py
-PASS summary_stability_r34_smoke.py
-PASS swiss_draws_3_1_0_smoke.py
-PASS swiss_smoke.py
-PASS swiss_standings_render_smoke.py
-PASS team_repeat_penalty_smoke.py
-PASS team_visuals_live_form_smoke.py
-PASS tiebreak_undo_smoke.py
-PASS tv_partial_wheel_idle_source_smoke.py
-PASS versioning_alias_smoke.py
-PASS visible_draw_policy_smoke.py
-PASS visible_tiebreak_draw_smoke.py
-PASS wheel_shrink_smoke.py
-TOTAL 83 PASS 83 FAIL 0
+Backend i logika
+- validate_backend.py: 90 PASS, 0 FAIL
+- night_formats_r48_smoke.py: PASS
+- night_live_r48_smoke.py: PASS
 
-PASS cache JS; PASS 19/19 TS/TSX transpilation; PASS 14 club crests.
-Benchmark synthetic SQLite: cold Awards 23 SELECT; warm 1; warm year API 1; warm season API 3. Seed reads 2 instead of 90.
-NOT RUN: PostgreSQL integration, full Expo typecheck/web build/EAS build, production/physical UI.
+Klient mobilny i PWA
+- npm run check (TypeScript): PASS
+- CI=1 EXPO_OFFLINE=1 npm run build:web: PASS
+- PWA verify: PASS
+- Lokalny test przeglądarkowy: PASS. Karta przedmeczowa, scenariusze, próbny wynik, rozwijane szanse, Wrapped, powtórka oraz przejście do Gali.
+
+Nie wykonano
+- APK EAS nie zostało zbudowane.
+- Nie wykonano wdrożenia ani testu na produkcyjnym Render/Neon.
+- Nie sprawdzono zachowania na fizycznym telefonie ani telewizorze.
+
+Interpretacja prognoz
+Szanse są szacunkami z 10 000 symulacji. Nie stanowią gwarancji. Zmiana względem poprzedniej prognozy może być niewidoczna po restarcie procesu API.

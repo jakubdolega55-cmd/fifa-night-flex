@@ -1,4 +1,5 @@
 from __future__ import annotations
+from night_live import live_analysis
 
 import html
 import hashlib
@@ -1359,9 +1360,56 @@ def render_live_form(ctx,m):
         f"<div style='display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0'><b>{esc(m.get('away_name'))}</b><div>{_form_badges_html(ctx.get('away_form'))}</div></div>"
         f"</div>", unsafe_allow_html=True)
 
+def render_night_facts(ctx):
+    lines=(ctx or {}).get('facts') or []
+    if lines:
+        st.markdown('<div class="mini-card"><div class="match-no">PRZED PIERWSZYM GWIZDKIEM</div>'
+                    + "".join(f'<div style="margin-top:5px">{esc(line)}</div>' for line in lines)
+                    + '</div>',unsafe_allow_html=True)
+
+
+def render_scenarios(data):
+    if not data:
+        return
+    items=''.join(f'<div style="display:grid;grid-template-columns:1fr 2fr;gap:12px;padding:8px 0;border-top:1px solid #264059">'
+                  f'<b style="color:#67e8f9">{esc(row["label"])}</b><span>{esc(row["outcome"])}</span></div>'
+                  for row in data['bands'])
+    st.markdown(f'<div class="mini-card"><h4>{esc(data["title"])}</h4>{items}'
+                f'<small style="color:#b4c7da">{esc(data["note"])}</small></div>',unsafe_allow_html=True)
+
+
+def render_forecast(data):
+    if not data:
+        return
+    if data.get('pending'):
+        st.caption("Trwa 10 000 symulacji pozostałych meczów…")
+        return
+    if data.get('unavailable'):
+        st.caption("Prognoza chwilowo niedostępna.")
+        return
+    def pct(v):
+        return '&lt;0,1%' if 0<v<.1 else '&gt;99,9%' if 99.9<v<100 else f'{v:.1f}%'.replace('.',',')
+    grid='display:grid;grid-template-columns:minmax(0,2fr) 1fr 1fr 1fr;gap:10px;align-items:center;text-align:right'
+    rows=[f'<div style="{grid};color:#a7bfd6;font-size:.86em"><span style="text-align:left">Gracz</span>'
+          f'<span>{esc(data["final_label"])}</span><b>Tytuł</b><span>Δ tytułu (pp)</span></div>']
+    for r in data['rows']:
+        delta=r.get('delta')
+        color='#63e6af' if delta and delta>0 else '#fda4af' if delta else '#a7bfd6'
+        change='—' if delta is None else f'{delta:+.2f}'.replace('.',',')
+        rows.append(f'<div style="{grid};padding:8px 0;border-top:1px solid #233d54">'
+                    f'<b style="text-align:left;overflow-wrap:anywhere">{esc(r["name"])}</b>'
+                    f'<span>{pct(r["final"])}</span><b style="color:#63e6af">{pct(r["champ"])}</b>'
+                    f'<span style="color:{color}">{change}</span></div>'
+                    f'<div style="height:3px;background:#1a3043"><div style="background:#40dba3;height:100%;width:{r["champ"]}%"></div></div>')
+    st.markdown('<div class="mini-card">'+''.join(rows)+'</div>',unsafe_allow_html=True)
+    st.caption("10 000 symulacji • ELO, siła drużyn i drabinka. Zmiana szans na tytuł od poprzedniego wyniku. "
+               "0% i 100% opisują symulacje, nie przesądzają o awansie.")
+
+
 def render_match_context(m):
     ctx=db.match_context(m["home_player_id"],m["away_player_id"])
     render_live_form(ctx,m)
+    render_night_facts(ctx)
     if not int((db.current_tournament() or {}).get("is_test") or 0):render_competition_preview(m)
     tags=[]
     if ctx.get("rivalry"):tags.append("🔥 RIVALRY")
@@ -2145,6 +2193,13 @@ def live(tid:str):
     st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;gap:16px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px">{team_visual_html(cur.get("home_team"),64)}<div class="player-big">{esc(cur["home_name"])}</div><div class="team-small">{esc(cur["home_team"])}</div></div><div style="font-size:1.5rem;font-weight:900;color:#94a3b8">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px">{team_visual_html(cur.get("away_team"),64)}<div class="player-big">{esc(cur["away_name"])}</div><div class="team-small">{esc(cur["away_team"])}</div></div></div></div>',unsafe_allow_html=True)
     render_match_absences(cur,absence_targets)
     render_match_context(cur)
+    if fmt!="duel1v1":
+        insights=live_analysis(db,b,cur)
+        render_scenarios(insights.get("scenarios"))
+        with st.expander("Szanse na finał i tytuł"):
+            if (insights.get("forecast") or {}).get("pending"):
+                st.button("Odśwież prognozę",key=f"odds_{tid}")
+            render_forecast(insights.get("forecast"))
     if fmt in ("league3_final","league4_final","league5_final") and cur.get("stage")=="LEAGUE":
         pending_league=[x for x in b.get("matches",[]) if x.get("stage")=="LEAGUE" and x.get("home_score") is None and str(x.get("match_status") or "pending")!="skipped"]
         if len(pending_league)==1:
@@ -3830,6 +3885,9 @@ def render_gala_mode(readonly: bool = False):
             unavailable=status.get("unavailable") or []
             if missing:st.warning("Brak wyboru: " + " • ".join(str(x.get('label') or x.get('key')) for x in missing))
             if unavailable:st.warning("Brak kandydatów — w próbie kategorie zostaną pominięte: " + " • ".join(str(x.get('label') or x.get('key')) for x in unavailable))
+            if status["status"]=="idle" and st.button("▶ WRAPPED NA TV",key=f"wrapped_{year}"):
+                try:db.start_awards_wrapped(year,db.current_awards_season()["season_no"]);rr()
+                except ValueError as e:st.error(str(e))
             c1,c2,c3=st.columns(3)
             with c1:
                 if st.button("▶️ START / OD NOWA",use_container_width=True,key=f"gala_test_start_{year}"):
@@ -3966,8 +4024,9 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
     auto_slide=0
     if tv_mode=="🔄 AUTO":
         started=float(st.session_state.get(f"_tv_auto_started_{tid}") or time.time())
-        auto_slide=int(max(0,time.time()-started)//30)%4
         labels=["🎮 TERAZ / NASTĘPNY","🗺️ SYTUACJA TURNIEJU","⚽ WYNIKI I STRZELCY","📊 FIFA NIGHT NA ŻYWO"]
+        if fmt!="duel1v1":labels.append("📈 SZANSE NA TYTUŁ")
+        auto_slide=int(max(0,time.time()-started)//30)%len(labels)
         st.caption(f"🔄 TV AUTO • {labels[auto_slide]} • zmiana co około 30 s")
     if t.get("status")=="completed":
         summary=db.tournament_summary(tid);champ=summary.get("champion") or "—"
@@ -3991,13 +4050,22 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
     ready=[m for m in schedule if m.get("home_player_id") and m.get("away_player_id") and m.get("home_score") is None and str(m.get("match_status") or "pending")!="skipped"]
     absence_targets=_absence_targets_for_schedule(tid,schedule)
 
+    tables=db.standings(tid)
+    insights=live_analysis(db,b,cur,tables)
+    if tv_mode=="🔄 AUTO" and auto_slide==4:
+        st.markdown("### Szanse na finał i tytuł")
+        if cur:
+            render_forecast(insights.get("forecast"))
+            render_scenarios(insights.get("scenarios"))
+        else:
+            st.caption("Czekamy na parę kolejnego meczu.")
+        return
     if tv_mode=="🔄 AUTO" and auto_slide==1:
         st.markdown("### 🗺️ Sytuacja turnieju")
         if fmt in BRACKET_FORMATS:
             cur_no=int(cur.get("match_no")) if cur else None
             render_de_bracket(t,b,fmt,cur_no)
         else:
-            tables=db.standings(tid)
             if tables:
                 render_standings_block(tables)
             else:
@@ -4067,7 +4135,10 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
     stake_card=_match_stake_card(fmt,cur)
     if stake_card:st.markdown(stake_card,unsafe_allow_html=True)
     st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;gap:20px;align-items:center;text-align:center"><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("home_team"),112)}<div class="player-big">{esc(cur["home_name"])}</div><div class="team-small">{esc(cur["home_team"])}</div></div><div style="font-size:1.7rem;font-weight:900;color:#94a3b8">VS</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px">{team_visual_html(cur.get("away_team"),112)}<div class="player-big">{esc(cur["away_name"])}</div><div class="team-small">{esc(cur["away_team"])}</div></div></div></div>',unsafe_allow_html=True)
-    render_live_form(db.match_context(cur["home_player_id"],cur["away_player_id"]),cur)
+    ctx=db.match_context(cur["home_player_id"],cur["away_player_id"])
+    render_live_form(ctx,cur)
+    render_night_facts(ctx)
+    render_scenarios(insights.get("scenarios"))
     render_match_absences(cur,absence_targets,compact=True)
     if not int(t.get("is_test") or 0):render_competition_preview(cur)
     # NEXT and the public M1/M2 timetable use the same iterative scheduler projection.
@@ -4086,11 +4157,13 @@ def _render_tv_screen_content(tid:str,tv_mode:str):
             render_match_absences(tail[0],absence_targets,compact=True)
     else:
         st.caption("Kolejny mecz po zakończeniu spotkania.")
+    if tv_mode!="🔄 AUTO" and insights.get("forecast"):
+        st.markdown("### Szanse na finał i tytuł")
+        render_forecast(insights["forecast"])
     scorers=db.tournament_live_scorers(tid,3)
     if scorers:
         st.markdown("#### ⚽ Strzelcy tego FIFA Night")
         st.caption(" • ".join(f"{x['name']} — {x['goals']}" for x in scorers))
-    tables=db.standings(tid)
     if tables:
         st.divider()
         render_standings_block(tables)

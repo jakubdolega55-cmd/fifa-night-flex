@@ -1,4 +1,4 @@
-FIFA NIGHT FLEX – R47 / Android V16
-Handoff: HANDOFF_FIFA_NIGHT_2026-12-08_R47.md
-Checkpoint: CHECKPOINT_2026-12-08_AWARDS_POOLS_R47.md
-Baza: R46; zbiorczy wybór laureatów.
+FIFA NIGHT FLEX – R48 / Android V16
+Handoff: HANDOFF_FIFA_NIGHT_2026-12-17_R48.md
+Checkpoint: CHECKPOINT_2026-12-17_LIVE_WRAPPED_R48.md
+Baza: pełny R47. Dodano przedmeczowe ciekawostki, Wrapped sezonu, scenariusze awansu i szacowane na żywo szanse.

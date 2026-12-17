@@ -4232,7 +4232,9 @@ class Database:
             return [self._result_for_player(m,pid) for m in own[-5:]]
         last=pair[-1] if pair else None
         total=len(pair)
-        return {"meetings":total,"home_wins":hw,"away_wins":aw,"draws":draws,"home_form":form(home_pid),"away_form":form(away_pid),
+        from night_live import facts
+        return {"facts":facts(home_pid,away_pid,matches,self._result_for_player,self._stats_score_pair),
+                "meetings":total,"home_wins":hw,"away_wins":aw,"draws":draws,"home_form":form(home_pid),"away_form":form(away_pid),
                 "rivalry": total>=5 and abs(hw-aw)<=2,"derby":total>=10,"last":last}
 
     def recent_forms(self) -> list[dict]:
@@ -7372,6 +7374,32 @@ class Database:
             }
         return out
 
+    def start_awards_wrapped(self, year: int, season_no: int) -> dict:
+        from night_wrapped import build_wrapped
+        season=self.current_awards_season()
+        if int(year)!=datetime.now(timezone.utc).year or int(season_no)!=season['season_no']:
+            raise ValueError("Wrapped jest dostępne tylko dla bieżącego sezonu.")
+        state=self._gala_load_state(year)
+        if state.get("status","idle")!="idle":
+            raise ValueError("Wrapped można uruchomić przed rozpoczęciem gali.")
+        if not self._gala_base(year)['available']:
+            raise ValueError("Najpierw odblokuj galę.")
+        reel=build_wrapped(self,season)
+        reel['id']=str(uuid.uuid4())
+        # Save only if the active season and the observed idle Gala are still current.
+        with self.connect() as conn:
+            token=self._award_scope_token_conn(conn,year)
+            key=f"flex_awards_gala_{token}"
+            raw=self._setting_get_conn(conn,key)
+            if token!=f"season_{season_no}" or (json.loads(raw) if raw else {})!=state:
+                raise ValueError("Stan gali uległ zmianie. Odśwież pilota.")
+            value=json.dumps(dict(status='idle',year=int(year),current_index=-1,wrapped=reel),ensure_ascii=False)
+            saved=conn.execute(self._sql("""INSERT INTO app_settings(key,value) VALUES (?,?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE app_settings.value=?"""),(key,value,raw))
+            if saved.rowcount!=1:
+                raise ValueError("Stan gali uległ zmianie. Odśwież pilota.")
+        return self.awards_gala_status(year)
+
     def start_awards_gala(self, year: int) -> dict:
         base=self._gala_base(year)
         if not base.get("available"):
@@ -7687,6 +7715,7 @@ class Database:
             "display_phase":display_phase,"phase_elapsed_seconds":round(elapsed,3),
             "nominees_revealed":reveal_count,"timing":dict(GALA_TIMING),
             "waiting_for_tv":status=="running" and display_phase=="intro_pending",
+            "wrapped":state.get("wrapped") if status=="idle" else None,
             "winner_summary":winner_summary,
             "can_replay":status=="running" and display_phase=="winner_hold",
             "can_advance":status=="finale" or (status=="running" and display_phase=="winner_hold"),

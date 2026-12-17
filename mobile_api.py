@@ -1,4 +1,5 @@
 from __future__ import annotations
+from night_live import live_analysis
 from event_validation import _normalize_events_for_save, _resolution_requires_manual_review
 
 import asyncio
@@ -1804,7 +1805,8 @@ def live_payload() -> dict[str, Any]:
             "created_at": tournament.get("created_at"), "completed_at": tournament.get("completed_at"),
             "players": [{"player_id":p.get("player_id"),"name":p.get("name"),"team":p.get("team"),"group_name":p.get("group_name")} for p in (bundle.get("players") or [])],
             "current_match": current_clean,
-            "current_context": current_context,
+            "current_context": current_context if not special else None,
+            "analysis": live_analysis(db,bundle,current_raw,standings) if current_raw and not special else None,
             "next_match": next_clean,
             "schedule": schedule_clean, "standings": standings, "live_scorers": scorers,
             "summary": summary, "setup": None, "special_event": special, "special_draw": special,
@@ -2173,6 +2175,13 @@ def get_awards_gala_season(season_no: int) -> dict[str, Any]:
     gala=dict(snap.get("gala") or {})
     season=dict(snap.get("season") or {"season_no":int(season_no),"label":f"Sezon {int(season_no)}"})
     return {**gala,"season":season,"closed":True,"available":False}
+
+
+@app.post("/api/v1/gala-season/{season_no}/wrapped")
+def start_awards_wrapped_season(season_no: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_controller_header(authorization); season=_require_current_awards_season(int(season_no))
+    try:return {**db.start_awards_wrapped(_current_awards_year(),season_no),"season":season,"closed":False}
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
 
 
 @app.post("/api/v1/gala-season/{season_no}/start")

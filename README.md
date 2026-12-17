@@ -1,16 +1,15 @@
-# FIFA Night Flex 1.1.3 — TEST CANDIDATE
+# FIFA Night Flex 1.1.3 — R48 TEST CANDIDATE
 
-**Aktualna baza: R47 / Android V16.** Rozpocznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-08_R47.md`. Zbiorczy zapis laureatów w czterech pulach. R46 i wszystkie wcześniejsze poprawki zachowane.
+**Aktualna baza: R48 / Android V16.** Zacznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-17_R48.md`. R48 dodaje ciekawostki przedmeczowe, sezonowe Wrapped na TV, scenariusze awansu oraz symulowane szanse na finał i tytuł.
 
-Aktualna paczka testowa: Streamlit laptop/TV + FastAPI/Render + Neon PostgreSQL + PWA/Android.
+Paczka obejmuje panel Streamlit/TV, FastAPI, Neon PostgreSQL oraz klienta PWA/Android. Schemat bazy nie wymaga migracji. Szczegóły testów są w `TEST_STATUS.txt`. Build APK EAS nie został wykonany.
 
-## Najważniejszy cel tej paczki
+## Podsumowania i prognozy R48
 
-Test end-to-end **Gali Awards** na realnym układzie:
-
-`telefon/PWA -> FastAPI/Render -> Neon -> Streamlit/TV`
-
-Nie trzeba budować APK do pierwszego testu. Telefon może działać przez PWA, a komputer/TV przez Streamlit.
+- Ciekawostki przedmeczowe korzystają z zapisanej oficjalnej historii pary.
+- Scenariusze awansu pozwalają sprawdzić próbny wynik bez jego zapisywania i pokazują wpływ właściwych dla formatu zasad rozstrzygania.
+- Szanse na finał i tytuł wynikają z 10 000 symulacji. To estymacja, a nie gwarancja.
+- Organizator może uruchomić sezonowe Wrapped na ekranie TV. Podsumowanie nie ujawnia laureatów Awards.
 
 ## Gala Awards
 
