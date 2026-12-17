@@ -1,6 +1,7 @@
-# FIFA Night Mobile 1.1.3 / V16
+# FIFA Night Mobile 1.1.3 / R48 / V16
 
 Aplikacja Android/PWA (React Native + Expo) sterująca tym samym FIFA Night, którego wersja web/TV działa w Streamlit.
+R48 dodaje kartę przedmeczową, scenariusze awansu, prognozowane szanse oraz obsługę uruchamiania Wrapped sezonu na ekranie TV. APK nie zostało zbudowane w tej sesji.
 
 Architektura: `APK/PWA -> FastAPI/Render -> Neon <- Streamlit/TV`. APK nie zawiera `DATABASE_URL` i nie łączy się bezpośrednio z Neonem.
 
