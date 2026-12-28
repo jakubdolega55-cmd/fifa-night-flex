@@ -4,7 +4,7 @@ for token in [
     "goal_progress", "before-after ${phase==='winner_animation'?'anim':''}",
     "equation ${phase==='winner_animation'?'anim':''}", "late-clock",
     "rivalry_vs", "match_vs", "hero-metric ${phase==='winner_animation'?'anim':''}",
-    "setInterval(poll,500)",
+    "setTimeout(poll,delay)", "setTimeout(poll,500)", "ctrl.abort()",
     "READY_ENDPOINT",
     "ackTvReady",
 ]:

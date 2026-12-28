@@ -54,6 +54,7 @@ db.reset_awards_gala(2026)
 fake2={'year':2026,'categories':[cat(k) for k in GALA_AWARD_ORDER if k!='fair_play'],'overview':{},
        'selections':{k:{'id':f'{k}-2'} for k in GALA_AWARD_ORDER if k not in ('fair_play','progress')},'nomination_summary':[]}
 db.annual_awards=lambda year: fake2
+with db.connect() as conn:db._setting_set_conn(conn,'test_awards_revision','2')
 mod.GALA_TEST_MODE=True
 idle=db.awards_gala_status(2026)
 assert idle['available'] is True and idle['ready'] is False
@@ -83,11 +84,13 @@ fake3={'year':2026,'categories':[cat(k) for k in GALA_AWARD_ORDER],'overview':{}
        'selections':{k:{'id':f'{k}-2'} for k in GALA_AWARD_ORDER},'nomination_summary':[]}
 fake3['selections']['defense']={'id':'deleted-candidate'}
 db.annual_awards=lambda year: fake3
+with db.connect() as conn:db._setting_set_conn(conn,'test_awards_revision','3')
 invalid=db.awards_gala_status(2026)
 assert invalid['ready'] is False and 'defense' in invalid['invalid_selections'] and invalid['selected_count']==17
 
 # Fully valid production state opens the gala and uses all 18 categories.
 fake3['selections']['defense']={'id':'defense-2'}
+with db.connect() as conn:db._setting_set_conn(conn,'test_awards_revision','4')
 ready=db.awards_gala_status(2026)
 assert ready['ready'] is True and ready['available'] is True and ready['selected_count']==18
 final_start=db.start_awards_gala(2026)
