@@ -84,7 +84,11 @@ def build_wrapped(db, season):
     for m in games:
         h,a=m['home_player_id'],m['away_player_id']
         win=m.get('winner_player_id')
-        if not win or m['stage']=='DUEL_LEG2':
+        if not h or not a or h==a or win not in (h,a) or m['stage']=='DUEL_LEG2':
+            continue
+        # The rating replay deliberately skips incomplete historical matches.
+        # Such a match cannot supply a reliable pre-match rating.
+        if any((*game_key(m),p) not in changes for p in (h,a)):
             continue
         def before(p):
             row=changes[(*game_key(m),p)]

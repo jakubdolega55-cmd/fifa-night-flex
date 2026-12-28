@@ -1,8 +1,8 @@
-# FIFA Night Flex 1.1.3 — R48 TEST CANDIDATE
+# FIFA Night Flex 1.1.3 — R49 HOTFIX
 
-**Aktualna baza: R48 / Android V16.** Zacznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-17_R48.md`. R48 dodaje ciekawostki przedmeczowe, sezonowe Wrapped na TV, scenariusze awansu oraz symulowane szanse na finał i tytuł.
+**Aktualna baza: R49 / Android V16 (28.12.2026).** Zacznij od `START_HERE_NEXT_CHAT.txt` i `HANDOFF_FIFA_NIGHT_2026-12-28_R49.md`. R49 naprawia przeciążenie API w trakcie Awards/Gali/Wrapped. Nie zmienia zasad przyznawania nagród ani formatów rozgrywek. Wszystkie funkcje R48 pozostają dostępne.
 
-Paczka obejmuje panel Streamlit/TV, FastAPI, Neon PostgreSQL oraz klienta PWA/Android. Schemat bazy nie wymaga migracji. Szczegóły testów są w `TEST_STATUS.txt`. Build APK EAS nie został wykonany.
+Paczka obejmuje panel Streamlit/TV, FastAPI, Neon PostgreSQL oraz klienta PWA/Android. Nie trzeba migrować bazy. Najpierw wdróż API, potem PWA i Streamlit. Szczegóły testów w `TEST_STATUS.txt`. APK EAS nie zostało zbudowane.
 
 ## Podsumowania i prognozy R48
 

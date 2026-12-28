@@ -8,6 +8,7 @@ import io
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -20,6 +21,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from PIL import Image, ImageOps
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from database import Database, MatchAlreadyDecidedError
@@ -303,10 +305,12 @@ def clean_match(match: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/v1/health")
-def health() -> dict[str, Any]:
+async def health() -> dict[str, Any]:
+    # Liveness is DB-free; do not queue it behind blocking database reads.
     return {
         "ok": True,
         "api_version": API_VERSION,
+        "revision": "R49",
         "database": "postgres" if db.is_postgres else "sqlite",
         "controller_configured": bool(_admin_password() and _token_secret()),
         "server_time": utc_now(),
@@ -2165,8 +2169,29 @@ def get_awards_season(season_no: int) -> dict[str, Any]:
     return _season_payload_or_404(int(season_no))
 
 
+# Old clients can poll faster than Neon responds. Share only concurrent reads,
+# not completed responses, so polling never creates one sync thread per tick.
+_gala_reads: dict[tuple, asyncio.Task] = {}
+
+async def _coalesced_gala_read(key: tuple, fn, *args):
+    task=_gala_reads.get(key)
+    if task is None or task.done():
+        task=asyncio.create_task(run_in_threadpool(fn,*args))
+        _gala_reads[key]=task
+        def finished(done):
+            if _gala_reads.get(key) is done:
+                _gala_reads.pop(key,None)
+            # Observe failures even when all clients have disconnected.
+            if not done.cancelled():
+                done.exception()
+        task.add_done_callback(finished)
+    return await asyncio.shield(task)
+
 @app.get("/api/v1/gala-season/{season_no}")
-def get_awards_gala_season(season_no: int) -> dict[str, Any]:
+async def get_awards_gala_season(season_no: int) -> dict[str, Any]:
+    return await _coalesced_gala_read(("season",season_no),_get_awards_gala_season,season_no)
+
+def _get_awards_gala_season(season_no: int) -> dict[str, Any]:
     current=db.current_awards_season(); current_no=int(current.get("season_no") or 1)
     if int(season_no)==current_no:
         data=db.awards_gala_status(_current_awards_year())
@@ -2180,8 +2205,15 @@ def get_awards_gala_season(season_no: int) -> dict[str, Any]:
 @app.post("/api/v1/gala-season/{season_no}/wrapped")
 def start_awards_wrapped_season(season_no: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     _require_controller_header(authorization); season=_require_current_awards_season(int(season_no))
-    try:return {**db.start_awards_wrapped(_current_awards_year(),season_no),"season":season,"closed":False}
+    log=logging.getLogger("uvicorn.error")
+    started=time.monotonic()
+    log.info("R49 Wrapped: start season=%s",season_no)
+    try:
+        result=db.start_awards_wrapped(_current_awards_year(),season_no)
+        return {**result,"season":season,"closed":False}
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    finally:
+        log.info("R49 Wrapped: request finished season=%s elapsed=%.2fs",season_no,time.monotonic()-started)
 
 
 @app.post("/api/v1/gala-season/{season_no}/start")
@@ -2218,9 +2250,9 @@ def get_awards(year: int) -> dict[str, Any]:
 
 
 @app.get("/api/v1/gala/{year}")
-def get_awards_gala(year: int) -> dict[str, Any]:
+async def get_awards_gala(year: int) -> dict[str, Any]:
     if year < 2020 or year > 2100: raise HTTPException(422, "Nieprawidłowy rok.")
-    return db.awards_gala_status(int(year))
+    return await _coalesced_gala_read(("year",year),db.awards_gala_status,int(year))
 
 
 @app.post("/api/v1/gala/{year}/start")

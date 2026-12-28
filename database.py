@@ -589,6 +589,11 @@ class Database:
                 # Legacy/manual scorer lists predate game-version support. Keep them as a
                 # historical fallback when no version-specific roster exists for the club.
                 rows=self._fetchall(conn,"SELECT scorer_name FROM team_scorers WHERE normalized_team=? ORDER BY seed_rank,scorer_name",(nt,))
+        return self._resolve_footballer_candidates(raw, rows)
+
+    def _resolve_footballer_candidates(self, raw: str, rows: list[dict]) -> dict:
+        """Same matching rules for live lookups and bulk historical computations."""
+        nr=self._norm_scorer_name(raw)
         names=[];seen=set()
         for r in rows:
             n=" ".join(str(r.get("scorer_name") or "").strip().split()); key=self._norm_scorer_name(n)
@@ -7177,14 +7182,19 @@ class Database:
                     })
         return alerts
 
-    def award_selections(self, year: int) -> dict:
-        with self.connect() as conn:
-            token=self._award_scope_token_conn(conn,year)
-            key=f"flex_award_selections_{token}"
+    def _award_selections_conn(self, conn, year: int) -> dict:
+        token=self._award_scope_token_conn(conn,year)
+        key=f"flex_award_selections_{token}"
+        raw=self._setting_get_conn(conn,key)
+        if raw is None:
             self._migrate_legacy_awards_scope_conn(conn,year,"selections",key)
             raw=self._setting_get_conn(conn,key)
         try:return json.loads(raw) if raw else {}
         except Exception:return {}
+
+    def award_selections(self, year: int) -> dict:
+        with self.connect() as conn:
+            return self._award_selections_conn(conn,year)
 
     def save_award_selection_pool(self, year: int, season_no: int, choices: dict, expected: dict) -> int:
         """Apply one organizer pool atomically; do not touch any other categories.
@@ -7278,8 +7288,10 @@ class Database:
         with self.connect() as conn:
             token=self._award_scope_token_conn(conn,year)
             key=f"flex_awards_gala_{token}"
-            self._migrate_legacy_awards_scope_conn(conn,year,"gala",key)
             raw=self._setting_get_conn(conn,key)
+            if raw is None:
+                self._migrate_legacy_awards_scope_conn(conn,year,"gala",key)
+                raw=self._setting_get_conn(conn,key)
         try:
             data=json.loads(raw) if raw else {}
             return data if isinstance(data,dict) else {}
@@ -7291,8 +7303,8 @@ class Database:
             token=self._award_scope_token_conn(conn,year)
             self._setting_set_conn(conn,f"flex_awards_gala_{token}",json.dumps(state,ensure_ascii=False))
 
-    def _gala_base(self, year: int) -> dict:
-        data=self.annual_awards(int(year))
+    def _gala_base(self, year: int, *, cached: bool = False) -> dict:
+        data=self.cached_annual_awards(int(year)) if cached else self.annual_awards(int(year))
         categories={str(c.get("key") or ""):c for c in (data.get("categories") or []) if c.get("award") is not False}
         selections=data.get("selections") or {}
         available=[key for key in GALA_AWARD_ORDER if key in categories and (categories[key].get("candidates") or [])]
@@ -7631,7 +7643,7 @@ class Database:
         snapshot=state.get("categories_snapshot") or {}
         # Once a Gala starts, all public data is frozen. Status polling is then a
         # lightweight state read instead of a full annual_awards() rebuild.
-        base=(state.get("base_meta") or {}) if status in ("running","finale","finished") and snapshot else self._gala_base(year)
+        base=(state.get("base_meta") or {}) if status in ("running","finale","finished") and snapshot else self._gala_base(year,cached=True)
         idx=int(state.get("current_index") if state.get("current_index") is not None else -1)
         saved_order=list(state.get("order") or [])
         # Backward compatibility for Gala states created by an earlier checkpoint.
@@ -7752,7 +7764,7 @@ class Database:
                     WHERE t.status IN ('active','completed','abandoned') AND t.is_test=0 AND COALESCE(t.completed_at,t.created_at) LIKE ?
                     ORDER BY COALESCE(t.completed_at,t.created_at),t.created_at,t.id""",(like,))
             if not events:
-                return {"year":year,"season":season_scope,"categories":[],"overview":{"tournaments":0,"duels":0,"matches":0,"goals":0,"players":0},"selections":self.award_selections(year),"nomination_summary":[]}
+                return {"year":year,"season":season_scope,"categories":[],"overview":{"tournaments":0,"duels":0,"matches":0,"goals":0,"players":0},"selections":self._award_selections_conn(conn,year),"nomination_summary":[]}
             tids=[str(x["id"]) for x in events]; q=','.join('?' for _ in tids)
             matches=self._fetchall(conn,f"""SELECT m.*,t.completed_at,t.created_at,hp.name home_name,ap.name away_name,
                 CASE WHEN m.stage='DUEL_LEG2' THEN atp.team ELSE htp.team END AS home_team, CASE WHEN m.stage='DUEL_LEG2' THEN htp.team ELSE atp.team END AS away_team
@@ -7766,6 +7778,19 @@ class Database:
                 FROM tournament_players tp JOIN players p ON p.id=tp.player_id WHERE tp.tournament_id IN ({q})""",tuple(tids))
             scorer_rows=self._fetchall(conn,f"""SELECT ms.tournament_id,ms.match_no,ms.side,ms.scorer_name,ms.goals
                 FROM match_scorers ms WHERE ms.tournament_id IN ({q})""",tuple(tids))
+            # R49: avoid 1-3 Neon round trips for each distinct historical scorer.
+            # Seed matching still takes precedence; preserve the exact alias/roster
+            # rules and the fallback to legacy team_scorers used by the live resolver.
+            alias_by_key={}
+            roster_by_team=defaultdict(list)
+            legacy_by_team=defaultdict(list)
+            if scorer_rows:
+                for r in self._fetchall(conn,"SELECT game_version,normalized_team,normalized_alias,canonical_name FROM footballer_aliases"):
+                    alias_by_key[(r["game_version"],r["normalized_team"],r["normalized_alias"])]=r
+                for r in self._fetchall(conn,"SELECT game_version,normalized_team,scorer_name FROM footballer_rosters ORDER BY seed_rank,scorer_name"):
+                    roster_by_team[(r["game_version"],r["normalized_team"])].append(r)
+                for r in self._fetchall(conn,"SELECT normalized_team,scorer_name FROM team_scorers ORDER BY seed_rank,scorer_name"):
+                    legacy_by_team[r["normalized_team"]].append(r)
             detailed_event_rows=self._fetchall(conn,f"""SELECT me.tournament_id,me.match_no,me.event_order,me.event_type,
                 me.actor_player_id,me.credited_player_id,me.synthetic_de,me.minute,me.stoppage,me.minute_label
                 FROM match_events me WHERE me.tournament_id IN ({q})
@@ -8206,9 +8231,15 @@ class Database:
             if cache_key not in canonical_cache:
                 canonical=self._seed_canonical_scorer_name(side_team,scorer) if side_team else None
                 if not canonical and side_team:
-                    resolved=self.resolve_footballer_name(version,side_team,scorer)
-                    if resolved.get("status") in {"remembered","exact","auto"}:
-                        canonical=str(resolved.get("name") or scorer)
+                    nt=self._norm_team_name(side_team); nr=self._norm_scorer_name(scorer)
+                    remembered=alias_by_key.get((version,nt,nr))
+                    if remembered:
+                        canonical=str(remembered.get("canonical_name") or scorer)
+                    else:
+                        rows=roster_by_team.get((version,nt)) or legacy_by_team.get(nt,[])
+                        resolved=self._resolve_footballer_candidates(scorer,rows)
+                        if resolved.get("status") in {"exact","auto"}:
+                            canonical=str(resolved.get("name") or scorer)
                 canonical_cache[cache_key]=canonical or scorer
             canonical=canonical_cache[cache_key]
             sn=self._norm_scorer_name(canonical)
