@@ -28,7 +28,7 @@ installWebCompat();
 
 type RootTab = 'fifa' | 'stats' | 'awards' | 'settings';
 const KEEP_AWAKE_KEY = 'fifa-night-keep-awake-v1';
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.1.3 / R49';
 
 function KeepAwakeGate() {
   useKeepAwake('fifa-night-controller');
@@ -217,6 +217,8 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connectionError, setConnectionError] = useState('');
+  const [optionsError,setOptionsError] = useState('');
+  const optionsInFlight=useRef<Promise<void>|null>(null);
   const mounted = useRef(true);
   const controllerRef = useRef(false);
   const refreshInFlight = useRef<Promise<void>|null>(null);
@@ -244,34 +246,38 @@ export default function App() {
   }, []);
 
   const loadOptions = useCallback(async () => {
-    try {
-      const nextOptions=await api.setupOptions();
-      if (mounted.current) setOptions(nextOptions);
-    } catch (e:any) {
-      // /config is only needed when starting a new night.  Do not let a slower
-      // config request destabilise the fast LIVE polling loop for an active game.
-      if (mounted.current) setConnectionError(prev=>prev || (e?.message ?? String(e)));
-    }
+    if(optionsInFlight.current)return optionsInFlight.current;
+    const request=(async()=>{
+      try {
+        const nextOptions=await api.setupOptions();
+        if (mounted.current) {setOptions(nextOptions);setOptionsError('');}
+      } catch (e:any) {
+        if (mounted.current) setOptionsError(e?.message ?? String(e));
+      }
+    })();
+    optionsInFlight.current=request;
+    try{await request;}finally{if(optionsInFlight.current===request)optionsInFlight.current=null;}
   }, []);
 
   useEffect(() => { controllerRef.current = controller; }, [controller]);
 
   useEffect(() => {
     mounted.current = true;
+    // Slow token verification/config must not block LIVE or other tabs.
+    void loadOptions();
+    void refresh();
     (async () => {
       try {
         const storedKeep = await getStoredItem(KEEP_AWAKE_KEY);
         if (storedKeep !== null && mounted.current) setKeepAwake(storedKeep !== '0');
         if (await api.hasToken()) {
           try { await api.me(); if (mounted.current) setController(true); }
-          catch { await api.logout(); if (mounted.current) setController(false); }
+          catch(e:any) {
+            // A timeout or failed network request is not a rejected token.
+            if(e?.status===401||e?.status===403){await api.logout();if(mounted.current)setController(false);}
+          }
         }
-      } finally {
-        // Do not make the first screen wait for the relatively heavier setup config.
-        // An active tournament can render as soon as /live answers; config loads beside it.
-        void loadOptions();
-        await refresh();
-      }
+      } catch { /* Local settings or temporary network trouble must not block startup. */ }
     })();
     let pollTick = 0;
     // Controller stays near-live (5 s). View-only devices request /live every 10 s
@@ -283,25 +289,8 @@ export default function App() {
     return () => { mounted.current = false; clearInterval(timer); };
   }, [refresh, loadOptions]);
 
-  // One opportunistic warm-up per launch, only when no tournament is active.
-  // No periodic prefetch and no competition with LIVE during a match.
-  const warmed = useRef(false);
-  useEffect(() => {
-    if (initializing || !live || live.tournament?.status === 'active' || tab !== 'fifa' || warmed.current) return;
-    let cancelled=false;
-    const timer=setTimeout(async()=>{
-      if(cancelled || tabRef.current!=='fifa' || refreshInFlight.current)return;
-      warmed.current=true;
-      try {
-        const nav=await api.awardsSeasons();
-        if(cancelled || tabRef.current!=='fifa')return;
-        const season=Number(nav?.current?.season_no);
-        if(Number.isInteger(season)&&season>0)await api.awardsSeason(season);
-        if(!cancelled&&tabRef.current==='fifa')await api.playerStats();
-      } catch { /* Prefetch is optional; the visible screen retries normally. */ }
-    },1500);
-    return()=>{cancelled=true;clearTimeout(timer)};
-  },[initializing,Boolean(live),live?.tournament?.status,tab]);
+  // R49: no background Awards/player-stats warm-up on startup. Heavy season
+  // calculations are requested only when the corresponding tab is opened.
 
   const tournamentActive = live?.tournament?.status === 'active';
   const keepScreenOn = Boolean(keepAwake && controller && tournamentActive);
@@ -310,11 +299,17 @@ export default function App() {
     <SafeAreaView style={s.root}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bg}/>
       {keepScreenOn ? <KeepAwakeGate/> : null}
-      <Header controller={controller} refreshing={refreshing} onRefresh={()=>{clearReadCache();if(tabRef.current!=='fifa')setScreenRevision(v=>v+1);void refresh();}}/>
+      <Header controller={controller} refreshing={refreshing} onRefresh={()=>{clearReadCache();if(tabRef.current!=='fifa')setScreenRevision(v=>v+1);if(!options)void loadOptions();void refresh();}}/>
       {connectionError && live ? <View style={s.connectionBar}><Text style={s.connectionBarText}>⚠️ Chwilowo bez połączenia. Pokazuję ostatni odczyt.</Text></View> : null}
       <View style={s.content}>
-        {(initializing && !live) || (live && !live.tournament && !options) ? (
-          <View style={s.loader}><ActivityIndicator color={colors.green} size="large"/><Text style={s.loaderText}>{connectionError?'Próbuję ponownie połączyć…':'Łączę z FIFA Night…'}</Text><Muted center>{!connectionError?'Przy pierwszym wejściu uśpiony serwer może potrzebować chwili na start.':''}</Muted>{connectionError?<ErrorBox message={connectionError}/>:null}</View>
+        {tab==='fifa' && (!live || (!live.tournament && !options)) ? (
+          <View style={s.loader}>
+            {(initializing||refreshing||(!options&&!optionsError&&!live?.tournament))?<ActivityIndicator color={colors.green} size="large"/>:null}
+            <Text style={s.loaderText}>{connectionError||optionsError?'Nie udało się pobrać danych':'Łączę z FIFA Night…'}</Text>
+            <Muted center>Przy pierwszym wejściu serwer może potrzebować chwili na start. Pozostałe zakładki są dostępne.</Muted>
+            {connectionError||optionsError?<ErrorBox message={connectionError||optionsError}/>:null}
+            <Btn title="↻ SPRÓBUJ PONOWNIE" tone="secondary" disabled={refreshing} onPress={()=>{if(!options)void loadOptions();void refresh();}}/>
+          </View>
         ) : tab === 'fifa' ? (
           <FifaScreen live={live} options={options ?? {}} controller={controller} refresh={refresh} setBusy={setBusy}/>
         ) : tab === 'stats' ? (
@@ -322,7 +317,7 @@ export default function App() {
         ) : tab === 'awards' ? (
           <AwardsScreen revision={screenRevision} controller={controller}/>
         ) : (
-          <SettingsScreen controller={controller} setController={setController} keepAwake={keepAwake} setKeepAwake={setKeepAwake} connectionError={connectionError} onRefresh={refresh} teamMode={String(options?.team_mode||'clubs')} fc27RealBanned={Boolean(options?.fc27_real_banned)} onOptionsRefresh={loadOptions}/>
+          <SettingsScreen controller={controller} setController={setController} keepAwake={keepAwake} setKeepAwake={setKeepAwake} connectionError={connectionError} onRefresh={async()=>{if(!options)void loadOptions();await refresh();}} teamMode={String(options?.team_mode||'clubs')} fc27RealBanned={Boolean(options?.fc27_real_banned)} onOptionsRefresh={loadOptions}/>
         )}
         {busy ? <View style={s.busyOverlay}><View style={s.busyBox}><ActivityIndicator color={colors.green}/><Text style={s.busyText}>Chwila…</Text></View></View> : null}
       </View>
