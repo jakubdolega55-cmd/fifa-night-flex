@@ -33,11 +33,21 @@ async function jsonRequest<T>(path:string, init:RequestInit={}):Promise<T> {
     const auth = await tokenHeader();
     const headers:Record<string,string> = {'Content-Type':'application/json', ...auth, ...((init.headers as Record<string,string>) ?? {})};
     const run=async()=>{
-      const r=await fetch(`${API_URL}${path}`, {...init,headers});
-      let data:any=null;
-      try{data=await r.json();}catch{}
-      if(!r.ok)throw new Error(data?.detail??`Błąd API (${r.status})`);
-      return data as T;
+      // Reads and controller/Gala operations must never leave the screen waiting
+      // indefinitely. Do not retry a write automatically: it may have committed.
+      const bounded=!write||path.startsWith('/api/v1/auth/')||path.startsWith('/api/v1/gala');
+      const ctrl=bounded&&!init.signal?new AbortController():null;
+      const timer=ctrl?setTimeout(()=>ctrl.abort(),60_000):null;
+      try{
+        const r=await fetch(`${API_URL}${path}`, {...init,headers,signal:ctrl?.signal??init.signal});
+        let data:any=null;
+        try{data=await r.json();}catch(e){if(ctrl?.signal.aborted)throw e;}
+        if(!r.ok)throw Object.assign(new Error(data?.detail??`Błąd API (${r.status})`),{status:r.status});
+        return data as T;
+      }catch(e){
+        if(ctrl?.signal.aborted)throw new Error(write?'Serwer nie potwierdził operacji w ciągu 60 s. Odśwież stan przed kolejną próbą.':'Brak odpowiedzi API przez 60 s. Spróbuj ponownie.');
+        throw e;
+      }finally{if(timer!==null)clearTimeout(timer);}
     };
     // Only public read-only aggregates. History, finance/settlement, LIVE, Gala
     // and auth remain uncached, as do all writes and match/AI operations.

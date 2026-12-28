@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Alert,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {api,peekStats} from './api';
 import {useStatsRead} from './useStatsRead';
@@ -34,10 +34,41 @@ function AwardsSeason({seasonNo,mode}:{seasonNo:number;mode:'awards'|'classifica
 }
 
 function GalaControl({seasonNo}:{seasonNo:number}){
-  const [d,setD]=useState<any>(null),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
-  const load=async()=>{try{setErr('');setD(await api.galaSeason(seasonNo))}catch(e:any){setErr(e?.message||String(e))}};
-  useEffect(()=>{setD(null);void load();const t=setInterval(()=>void load(),1000);return()=>clearInterval(t)},[seasonNo]);
-  const act=async(fn:()=>Promise<any>)=>{if(busy)return;setBusy(true);try{setErr('');setD(await fn())}catch(e:any){setErr(e?.message||String(e))}finally{setBusy(false)}};
+  const [d,setD]=useState<any>(null),[err,setErr]=useState(''),[pollErr,setPollErr]=useState(''),[busy,setBusy]=useState(false);
+  const busyRef=useRef(false),epoch=useRef(0),life=useRef(0);
+  useEffect(()=>{
+    const session=++life.current;
+    let timer:ReturnType<typeof setTimeout>;
+    let active=true;
+    setD(null);setPollErr('');setErr('');busyRef.current=false;setBusy(false);
+    const poll=async()=>{
+      if(!active)return;
+      let delay=1500;
+      if(!busyRef.current){
+        const generation=epoch.current;
+        try{
+          const next=await api.galaSeason(seasonNo);
+          if(active&&generation===epoch.current&&!busyRef.current){
+            setD(next);setPollErr('');delay=next?.status==='running'?1000:1500;
+          }
+        }catch(e:any){
+          if(active&&generation===epoch.current&&!busyRef.current)setPollErr(e?.message||String(e));
+          delay=3000;
+        }
+      }
+      if(active&&session===life.current)timer=setTimeout(poll,delay);
+    };
+    void poll();
+    return()=>{active=false;life.current++;clearTimeout(timer)};
+  },[seasonNo]);
+  const act=async(fn:()=>Promise<any>)=>{
+    if(busyRef.current)return;
+    const session=life.current;
+    busyRef.current=true;epoch.current++;setBusy(true);setErr('');
+    try{const next=await fn();if(session===life.current){setD(next);setPollErr('');}}
+    catch(e:any){if(session===life.current)setErr(e?.message||String(e))}
+    finally{if(session===life.current){busyRef.current=false;setBusy(false)}}
+  };
   const status=String(d?.status||'idle'),phase=String(d?.display_phase||status);
   const current=d?.current_category;
   const idx=Number(d?.current_index??-1);
@@ -47,17 +78,17 @@ function GalaControl({seasonNo}:{seasonNo:number}){
   const mainTitle=status==='idle'||status==='finished'?'▶ START GALI':status==='finale'?(d?.next_label||'ZAMKNIJ GALĘ'):hold?(d?.next_label||'NASTĘPNA KATEGORIA'):'PREZENTACJA W TOKU…';
   const phaseLabel=phase==='intro'?'Zapowiedź kategorii':phase==='nominees'?`Nominowani ${d?.nominees_revealed||0}/3`:phase==='suspense'?'Chwila napięcia…':phase==='winner_animation'?'Odsłaniamy laureata…':phase==='winner_hold'?'Laureat na ekranie TV':status==='finale'?'Finał gali':status==='finished'?'Gala zakończona':'Gala gotowa do startu';
   const main=()=>status==='idle'||status==='finished'?act(()=>api.galaSeasonStart(seasonNo)):act(()=>api.galaSeasonNext(seasonNo));
-  return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{!d?<Text style={s.reason}>Ładowanie sterowania gali…</Text>:<>
+  return <View style={{gap:10}}>{err?<ErrorBox message={err}/>:null}{pollErr?<ErrorBox message={pollErr}/>:null}{!d?<Text style={s.reason}>{pollErr?'Ponawiam odczyt stanu Gali…':'Ładowanie sterowania gali…'}</Text>:<>
     <Card style={s.galaHero}><View style={s.between}><Pill text={`GALA • SEZON ${seasonNo}`} tone="amber"/><Pill text={d.test_mode?'TRYB TESTOWY':d.ready?'GOTOWA':'OCZEKUJE'} tone={d.test_mode?'purple':d.ready?'green':'muted'}/></View><Text style={s.heroTitle}>🎬 Pilot Gali Awards</Text><Muted>Z telefonu uruchomisz Wrapped lub kolejną kategorię. Zapowiedź, TOP3, suspense i reveal lecą automatycznie na telewizorze.</Muted><Text style={s.reason}>{Number(d.selected_count||0)} / {Number(d.required_count||18)} laureatów wybranych{(d.unavailable||[]).length?` • ${(d.unavailable||[]).length} kategorii bez kandydatów`:''}</Text>{d.test_mode&&((d.missing_selection_details||[]).length||(d.unavailable||[]).length)?<Text style={s.galaTestNote}>Próba techniczna: brakujące wybory dostają zamrożonego lidera rankingu, a kategorie bez kandydatów są pomijane.</Text>:null}</Card>
     {status==='running'&&current?<Card><View style={s.between}><Pill text={`${idx+1} / ${total}`} tone="green"/><Text style={s.galaPhase}>{phaseLabel}</Text></View><Text style={s.galaCategory}>{current.title||current.key}</Text>{hold&&current.winner?<><Text style={s.galaWinnerLabel}>NA EKRANIE</Text><Text style={s.galaWinner}>{current.winner?.gala?.display_name||current.winner?.name||'—'}</Text></>:<Muted>{phase==='nominees'?`Pokazano ${d?.nominees_revealed||0} z 3 nominowanych.`:'Nie musisz nic klikać — czekamy na koniec cyklu.'}</Muted>}</Card>:null}
     {status==='finale'?<Card><Text style={s.galaCategory}>🏆 Wszystkie 18 kategorii pokazane</Text><Muted>Na telewizorze trwa ekran finałowy. Zamknij galę, kiedy będziecie gotowi.</Muted></Card>:null}
     {status==='finished'?<Card><Text style={s.galaCategory}>✅ Gala zakończona</Text><Muted>Możesz uruchomić ją od początku ponownie.</Muted></Card>:null}
     {status==='idle'&&d.available?<Card><Pill text="FIFA NIGHT WRAPPED" tone="amber"/>
       <Muted>Podsumowanie sezonu bez zdradzania laureatów. Otwórz Galę na TV. START GALI kończy pokaz i uruchamia pierwszą kategorię.</Muted>
-      <Btn title={d.wrapped?'↻ POWTÓRZ WRAPPED':'▶ WRAPPED NA TV'} tone="secondary" disabled={busy} onPress={()=>void act(()=>api.galaSeasonWrapped(seasonNo))}/>
+      <Btn title={busy?'CHWILA — CZEKAM NA API…':d.wrapped?'↻ POWTÓRZ WRAPPED':'▶ WRAPPED NA TV'} tone="secondary" disabled={busy} onPress={()=>void act(()=>api.galaSeasonWrapped(seasonNo))}/>
     </Card>:null}
     <Btn title={busy?'CHWILA…':mainTitle} disabled={busy||!canMain||!d.available} onPress={main}/>
-    {status==='running'&&hold?<View style={s.rowWrap}><View style={s.half}><Btn title="↻ POWTÓRZ KATEGORIĘ" tone="secondary" small onPress={()=>void act(()=>api.galaSeasonReplay(seasonNo))}/></View><View style={s.half}><Btn title="🧹 RESET" tone="danger" small onPress={()=>Alert.alert('Reset gali','Wrócić do stanu przed startem gali?',[{text:'Anuluj',style:'cancel'},{text:'Resetuj',style:'destructive',onPress:()=>void act(()=>api.galaSeasonReset(seasonNo))}])}/></View></View>:null}
+    {status==='running'&&hold?<View style={s.rowWrap}><View style={s.half}><Btn title="↻ POWTÓRZ KATEGORIĘ" tone="secondary" small disabled={busy} onPress={()=>void act(()=>api.galaSeasonReplay(seasonNo))}/></View><View style={s.half}><Btn title="🧹 RESET" tone="danger" small disabled={busy} onPress={()=>Alert.alert('Reset gali','Wrócić do stanu przed startem gali?',[{text:'Anuluj',style:'cancel'},{text:'Resetuj',style:'destructive',onPress:()=>void act(()=>api.galaSeasonReset(seasonNo))}])}/></View></View>:null}
     {!d.available?<Card><Muted>Gala jest zablokowana do czasu wybrania laureatów wszystkich wymaganych kategorii.</Muted></Card>:null}
   </>}</View>;
 }
